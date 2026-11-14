@@ -1,6 +1,8 @@
 package com.codingchili.core.listener.transport;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -12,15 +14,18 @@ import static com.codingchili.core.configuration.CoreStrings.PROTOCOL_CONNECTION
  * Represents the stateful connection over which requests may be passed.
  * For stateless requests such as ClusterRequest and RestRequest the
  * client may only live during a single request.
+ * <p>
+ * Thread safe: the properties, the close handlers and the close may be used from any thread (a listener that runs
+ * on several event loops, the handlers of other contexts that look a connection up).
  */
 public class Connection implements Messageable {
     public static final String ID = "id";
-    private final Map<String, String> properties = new HashMap<>();
-    private final Map<String, Runnable> closeHandlers = new HashMap<>();
+    private final Map<String, String> properties = new ConcurrentHashMap<>();
+    private final Map<String, Runnable> closeHandlers = new ConcurrentHashMap<>();
     private final Consumer<Object> writer;
-    private BiConsumer<Consumer<Object>, Object> proxy;
-    private Runnable closer;
-    private boolean closed;
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private volatile BiConsumer<Consumer<Object>, Object> proxy;
+    private volatile Runnable closer;
     // the largest message the listener accepts from this connection, checked before decoding; 0 = the listener's.
     private volatile int maxRequestBytes;
 
@@ -32,7 +37,7 @@ public class Connection implements Messageable {
      */
     public Connection(Consumer<Object> writer, String id) {
         this.writer = writer;
-        properties.put(ID, id);
+        setProperty(ID, id);
     }
 
     /**
@@ -48,6 +53,7 @@ public class Connection implements Messageable {
 
     @Override
     public void write(Object object) {
+        var proxy = this.proxy;
         if (proxy == null) {
             writer.accept(object);
         } else {
@@ -123,10 +129,10 @@ public class Connection implements Messageable {
      * than once does nothing.
      */
     public void close() {
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
             return;
         }
-        closed = true;
+        var closer = this.closer;
         if (closer == null) {
             runCloseHandlers();
         } else {
@@ -138,7 +144,7 @@ public class Connection implements Messageable {
      * @return true if {@link #close()} was called.
      */
     public boolean isClosed() {
-        return closed;
+        return closed.get();
     }
 
     /**
@@ -186,18 +192,22 @@ public class Connection implements Messageable {
     }
 
     public Optional<String> getProperty(String key) {
-        return Optional.ofNullable(properties.getOrDefault(key, null));
+        return Optional.ofNullable(properties.get(key));
     }
 
     /**
      * Sets a property that will exist for the connections duration.
      *
      * @param key   the key of the property to set.
-     * @param value the value of the property to set.
+     * @param value the value of the property to set, null removes it.
      * @return fluent.
      */
     public Connection setProperty(String key, String value) {
-        properties.put(key, value);
+        if (value == null) {
+            properties.remove(key);
+        } else {
+            properties.put(key, value);
+        }
         return this;
     }
 

@@ -777,6 +777,20 @@ Tests: `SecretRotationTest` (7), `AuthenticationGeneratorIT`, `TokenFactoryTest`
   TCP, UDP, websocket and REST passed 5 of 5 idle, the GC made TCP and websocket fail).
 - Open: `QuicListenerIT.testAlpnMismatchFails` takes about 4 s (the QUIC client sees the channel closed only then).
 
+## Deployment options of a deployable; thread-safe connections (1.4.9)
+
+- `DeploymentAware.options(DeploymentOptions)` (default: unchanged): a deployable may change its options, for example
+  a worker context on a named pool (`ThreadingModel.WORKER`: its tasks run one at a time, in order). `SystemContext`
+  applies it, `ClusterListener` passes on the options of its handler. Used by Mutable Bunnies to run the game instances
+  on threads of their own, off the event loops of the client connections.
+- `Connection` is thread safe: the properties and close handlers are concurrent maps (a null property removes it),
+  `close()` runs once whatever the threads, and the proxy and closer are volatile. The instances of a listener on
+  several event loops, and handlers on other contexts, read the properties of a connection and close it.
+- `ListenerSettings`: the listen ports are a concurrent set (several instances of a listener add theirs at once) and
+  the parsed proxies are published safely.
+- Tests: `ConnectionTest` (null property, four threads), `SystemContextTest.aDeployableChoosesItsOptions` (a handler
+  on a worker of its own pool). `ListenerSettingsTest.testAlpnIsEnabledByDefault` fails on master too (keystore).
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

@@ -28,6 +28,21 @@ The core context can now be used to deploy any of the following
     - handlers receive requests from a listener.
     - implements the business logic of the API.
     
+A deployable that implements `DeploymentAware` chooses its number of instances (else the system settings
+`services`, `listeners` or `handlers` apply) and may change its `DeploymentOptions`, for example to run on a worker
+context of a named pool (its tasks run one at a time, in order, off the event loops):
+
+```java
+@Override
+public DeploymentOptions options(DeploymentOptions options) {
+    return options.setThreadingModel(ThreadingModel.WORKER).setWorkerPoolName("game").setWorkerPoolSize(2);
+}
+```
+
+A `ClusterListener` passes the options of its handler on. The instances of a listener that listen on the same port
+share it: Vert.x spreads the accepted connections over them, each on the event loop of its instance. A `Connection`
+is thread safe, so other contexts may read its properties or close it.
+
 When a deploy operation has succeeded, a deployment ID is returned. If the service needs to be stopped
 or restarted later, this ID needs to be stored. 
 

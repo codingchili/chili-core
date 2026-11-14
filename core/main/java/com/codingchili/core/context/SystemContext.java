@@ -255,7 +255,8 @@ public class SystemContext implements CoreContext {
             case CoreService none2 -> system().getServices();
             default -> system().getHandlers();
         };
-        return new DeploymentOptions().setInstances(instances);
+        var options = new DeploymentOptions().setInstances(instances);
+        return (deployable instanceof DeploymentAware aware) ? aware.options(options) : options;
     }
 
     private Future<String> track(Future<String> deployment) {

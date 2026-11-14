@@ -11,6 +11,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import com.codingchili.core.configuration.CoreStrings;
@@ -59,8 +60,9 @@ public class ListenerSettings {
     private String quicProtocol = CoreStrings.DEFAULT_QUIC_PROTOCOL;
     private Map<String, Endpoint> api = new HashMap<>();
     private List<String> proxies = new ArrayList<>();
-    private Proxies trusted = null;
-    private final Set<Integer> actualPorts = new HashSet<>();
+    private volatile Proxies trusted = null;
+    // added by each instance of a listener as it listens (several instances start at once on their event loops).
+    private final Set<Integer> actualPorts = ConcurrentHashMap.newKeySet();
     private String defaultTarget = "default";
     private String keystore = CoreStrings.DEFAULT_KEYSTORE;
     private String basePath = null;
