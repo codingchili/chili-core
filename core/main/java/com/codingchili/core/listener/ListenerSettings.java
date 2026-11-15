@@ -74,6 +74,7 @@ public class ListenerSettings {
     @JsonSerialize(using = Durations.Write.class)
     private Duration timeout = Duration.ofMillis(DEFAULT_TIMEOUT);
     private int maxRequestBytes = DEFAULT_MAX_REQUEST_BYTES;
+    private int writeQueueBytes = 0;
 
     /**
      * @return the time after which the router times out the request (config: 3s; a plain number is ms).
@@ -158,6 +159,23 @@ public class ListenerSettings {
      */
     public ListenerSettings setMaxRequestBytes(int maxRequestBytes) {
         this.maxRequestBytes = maxRequestBytes;
+        return this;
+    }
+
+    /**
+     * @return the unsent bytes of a websocket over which its connection reports a full write queue
+     * ({@link com.codingchili.core.listener.transport.Connection#writeQueueFull()}), 0 for the default of Vert.x.
+     */
+    public int getWriteQueueBytes() {
+        return writeQueueBytes;
+    }
+
+    /**
+     * @param writeQueueBytes the unsent bytes of a websocket over which its write queue is full, 0 for the default.
+     * @return fluent
+     */
+    public ListenerSettings setWriteQueueBytes(int writeQueueBytes) {
+        this.writeQueueBytes = writeQueueBytes;
         return this;
     }
 

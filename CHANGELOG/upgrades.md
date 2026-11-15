@@ -804,6 +804,15 @@ Tests: `SecretRotationTest` (7), `AuthenticationGeneratorIT`, `TokenFactoryTest`
 - The API is unchanged. Tests: `ConnectionTest` (order, a peer close, a late handler, a handler added during the
   close on another thread, 200 rounds; a failing handler).
 
+## A websocket that does not read: its write queue in the connection
+
+- `ListenerSettings.writeQueueBytes` (default 0: Vert.x's): the unsent bytes of a websocket over which its write queue
+  is full (`setWriteQueueMaxSize`, the high water mark of its channel). `Connection.writeQueueFull()` tells whether the
+  transport holds more than that (false for a transport that does not tell, `writeQueueFull(BooleanSupplier)` sets it;
+  `WebsocketListener` does). Mutable Bunnies closes a client whose queue passes 1 MB: a client that stops reading but
+  keeps pinging no longer grows the server's memory.
+- Tests: `ConnectionTest.theWriteQueueIsFullWhenTheTransportSays`.
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

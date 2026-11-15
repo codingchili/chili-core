@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import com.codingchili.core.listener.Messageable;
@@ -35,6 +36,8 @@ public class Connection implements Messageable {
     private volatile Runnable closer;
     // the largest message the listener accepts from this connection, checked before decoding; 0 = the listener's.
     private volatile int maxRequestBytes;
+    // true while the transport holds more unsent bytes than its write queue allows, set by the listener.
+    private volatile BooleanSupplier writeQueueFull = () -> false;
 
     /**
      * Creates a new stateful connection that properly implements the ID method.
@@ -156,6 +159,24 @@ public class Connection implements Messageable {
         } else {
             closer.run();
         }
+    }
+
+    /**
+     * @param full true while the transport holds more unsent bytes than its write queue allows (a peer that does not
+     *             read): set by the listener, see {@link com.codingchili.core.listener.ListenerSettings#getWriteQueueBytes()}.
+     * @return fluent.
+     */
+    public Connection writeQueueFull(BooleanSupplier full) {
+        this.writeQueueFull = full;
+        return this;
+    }
+
+    /**
+     * @return true while the transport holds more unsent bytes than its write queue allows: the peer does not read
+     * what is written to it. False when the transport does not tell.
+     */
+    public boolean writeQueueFull() {
+        return writeQueueFull.getAsBoolean();
     }
 
     /**

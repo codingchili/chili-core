@@ -82,6 +82,10 @@ new ListenerSettings()
     .setSecurity(sslOptions); // TLS options to use instead of the keystore.
 ```
 
+A websocket that does not read what is written to it keeps the bytes in its write queue: `writeQueueBytes` sets the
+size over which `Connection.writeQueueFull()` is true (0, the default, keeps the one of Vert.x), a handler can then close
+the connection instead of buffering more.
+
 ### Behind a load balancer
 Behind a load balancer or reverse proxy every request comes from the address of the proxy, so anything keyed on
 `request.connection().remote()` (rate limits, bans, logs) sees one client. List the proxies in `proxies` (IP addresses

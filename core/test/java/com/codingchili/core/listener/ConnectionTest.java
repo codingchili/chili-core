@@ -17,6 +17,17 @@ import com.codingchili.core.listener.transport.Connection;
 public class ConnectionTest {
 
     @Test
+    public void theWriteQueueIsFullWhenTheTransportSays() {
+        Connection connection = new Connection(message -> {}, "id");
+        Assert.assertFalse("a transport that does not tell", connection.writeQueueFull());
+        var full = new java.util.concurrent.atomic.AtomicBoolean();
+        connection.writeQueueFull(full::get);
+        Assert.assertFalse(connection.writeQueueFull());
+        full.set(true);
+        Assert.assertTrue(connection.writeQueueFull());
+    }
+
+    @Test
     public void closeRunsTheCloserOnce() {
         AtomicInteger closed = new AtomicInteger();
         AtomicInteger handlers = new AtomicInteger();

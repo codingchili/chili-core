@@ -113,6 +113,9 @@ public class WebsocketListener implements CoreListener {
 
     private Connection connected(ServerWebSocket socket) {
         boolean isBinary = settings.isBinaryWebsockets();
+        if (settings.getWriteQueueBytes() > 0) {
+            socket.setWriteQueueMaxSize(settings.getWriteQueueBytes());
+        }
 
         return new Connection((msg) -> {
             if (isBinary) {
@@ -131,6 +134,13 @@ public class WebsocketListener implements CoreListener {
             }
         }, UUID.randomUUID().toString())
                 .closer(socket::close)
+                .writeQueueFull(() -> {
+                    try {
+                        return socket.writeQueueFull();
+                    } catch (IllegalStateException closed) {
+                        return false;
+                    }
+                })
                 .setProperty(PROTOCOL_CONNECTION, settings.proxies().client(
                         socket.remoteAddress().host(), socket.headers().getAll(PROTOCOL_FORWARDED_FOR)));
     }
