@@ -7,6 +7,7 @@ import io.vertx.core.http.HttpServerConfig;
 import io.vertx.core.http.ServerWebSocket;
 import io.vertx.core.http.WebSocketFrameType;
 import io.vertx.core.http.impl.websocket.WebSocketFrameImpl;
+import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.handler.BodyHandler;
@@ -151,11 +152,10 @@ public class WebsocketListener implements CoreListener {
                     socket.writeTextMessage((String) msg);
                 } else {
                     var buffer = Response.buffer(msg);
-                    // create a text frame directly from a buffer.
-                    socket.writeFrame(
-                            new WebSocketFrameImpl(
-                                    WebSocketFrameType.TEXT, buffer.getBytes(), true)
-                    );
+                    // a text frame of the bytes of the buffer, not a copy of them: a buffer written to several
+                    // connections is shared by their frames (read only, each frame has its own indices).
+                    socket.writeFrame(new WebSocketFrameImpl(
+                            WebSocketFrameType.TEXT, ((BufferInternal) buffer).getByteBuf(), true));
                 }
             }
         }, UUID.randomUUID().toString())
