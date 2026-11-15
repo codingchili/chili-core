@@ -20,6 +20,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.codingchili.core.configuration.CoreStrings;
+import com.codingchili.core.context.CoreRuntimeException;
+import com.codingchili.core.listener.transport.Connection;
 import com.codingchili.core.protocol.ResponseStatus;
 import com.codingchili.core.testing.ContextMock;
 
@@ -43,11 +45,14 @@ public abstract class ListenerTestCases {
     private static final String DATA = "data";
     protected static final String ROUTE_CLOSE = "close";
     protected static final String ROUTE_LIMIT = "limit";
+    protected static final String ROUTE_OPENED = "opened";
     protected static final int LIMIT_BYTES = 64;
     protected static final String CLOSED_BEFORE_RESPONSE = "the connection closed before the response";
     private final List<Supplier<Future<?>>> clients = new CopyOnWriteArrayList<>();
     private final List<String> deployments = new CopyOnWriteArrayList<>();
     private Supplier<CoreListener> listener;
+    // completed with the first connection the handler is told of when it opens (websocket, tcp, quic), see TestHandler.
+    protected Promise<Connection> opened;
 
     @Rule
     public Timeout timeout = new Timeout(10, TimeUnit.SECONDS);
@@ -68,6 +73,7 @@ public abstract class ListenerTestCases {
 
     @Before
     public void setUp(TestContext test) {
+        opened = Promise.promise();
         ListenerSettings settings = new ListenerSettings()
                 .setMaxRequestBytes(MAX_REQUEST_BYTES)
                 .setPort(0)
@@ -186,9 +192,22 @@ public abstract class ListenerTestCases {
                 // lowers the limit of this connection: a larger message is refused before it is decoded.
                 request.connection().maxRequestBytes(LIMIT_BYTES);
                 request.accept();
+            } else if (ROUTE_OPENED.equals(request.route())) {
+                // accepted when the request carries the connection that the handler was told of when it opened.
+                var connection = opened.future().result();
+                if (connection != null && connection == request.connection()) {
+                    request.accept();
+                } else {
+                    request.error(new CoreRuntimeException("not the connection that opened."));
+                }
             } else {
                 request.accept();
             }
+        }
+
+        @Override
+        public void connected(Connection connection) {
+            opened.tryComplete(connection);
         }
 
         @Override

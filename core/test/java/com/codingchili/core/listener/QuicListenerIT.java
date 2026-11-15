@@ -148,6 +148,15 @@ public class QuicListenerIT extends ListenerTestCases {
     }
 
     @Test
+    public void theHandlerIsToldOfAConnectionWhenItOpens(TestContext test) {
+        // before the client opens a stream; its requests then carry the same connection.
+        connect().compose(connection -> opened.future().compose(connected ->
+                send(connection, new JsonObject().put(CoreStrings.PROTOCOL_ROUTE, ROUTE_OPENED).toBuffer())))
+                .onComplete(test.asyncAssertSuccess(response ->
+                        test.assertEquals(ResponseStatus.ACCEPTED, status(response.toJsonObject()))));
+    }
+
+    @Test
     public void testServerPushOnConnection(TestContext test) {
         Async async = test.async();
         ListenerSettings settings = new ListenerSettings()

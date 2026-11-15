@@ -114,3 +114,12 @@ the websocket listener checks it before decoding, falling back to the listener's
   TCP, UDP and QUIC are unchanged (no headers).
 - Tests: `ProxiesTest` (trusted/untrusted peer, chains, spoofed hops, ranges, IPv6, invalid entries, configuration),
   `ProxiesIT` (REST and websocket listeners: trusted, untrusted, no proxies, chain, invalid entry).
+
+## The handler hears of a connection when it opens (silent sockets)
+
+- `CoreHandler.connected(Connection)`, a default no-op: the websocket, TCP and QUIC listeners call it when a client
+  opens a connection, on its event loop and before its first message, with the `Connection` its requests carry.
+  Before, a handler saw a connection only at its first message: one that never sent stayed open until the listener's
+  idle timeout. An application can now close a socket that stays silent (the game server: 5 s). REST, UDP and cluster
+  (no connections) do not call it.
+- Tests: `WebsocketListenerIT`, `TcpListenerIT`, `QuicListenerIT` `theHandlerIsToldOfAConnectionWhenItOpens`.

@@ -59,6 +59,7 @@ public class TcpListener implements CoreListener {
                             socket.handler(data -> packet(connection, data));
                             socket.closeHandler((close) -> connection.runCloseHandlers());
                             socket.exceptionHandler(ListenerExceptionLogger.handler(logger));
+                            handler.connected(connection);
 
                         }).listen(settings.getPort(), getBindAddress()))
                 .onSuccess(result -> {

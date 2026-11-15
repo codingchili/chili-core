@@ -109,6 +109,7 @@ public class QuicListener implements CoreListener, DeploymentAware {
 
         quic.closeHandler(closed -> connection.runCloseHandlers());
         quic.streamHandler(stream -> stream(connection, stream));
+        handler.connected(connection);
     }
 
     private void push(QuicConnection quic, Object message) {

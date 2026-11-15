@@ -96,6 +96,22 @@ public class Cathandler implements CoreHandler {
 }
 ```
 
+### Connections
+The listeners that keep a connection per client (websocket, TCP and QUIC) tell the handler when one opens, before its
+first message, with the same `Connection` that its requests carry (`request.connection()`). A handler can set its
+properties, add close handlers or close it there, for example to close a client that stays silent:
+
+```java
+@Override
+public void connected(Connection connection) {
+    long timer = core.timer(5000, expired -> connection.close());
+    connection.onCloseHandler("silent", () -> core.cancel(timer));
+    // handle(..) cancels the timer at the first message.
+}
+```
+
+The listeners without connections (REST, UDP, cluster) do not call it; by default it does nothing.
+
 ### Deploying a handler
 Deploying a handler requires a running `SystemContext`, example
 ```java
