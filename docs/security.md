@@ -88,7 +88,7 @@ warn about it, and for development it is recommended to allow the certificate fo
 To use TLS options that are not created from a keystore, set them with `ListenerSettings.setSecurity(ServerSSLOptions)`.
 
 The TLS engine is set for all listeners with `sslEngine` in the [system configuration](configuration#system): `openssl`
-(the default) uses BoringSSL (netty-tcnative, included for Linux x86_64 and aarch64), with ALPN; where it does not load
+(the default) uses BoringSSL (netty-tcnative, included for Linux x86_64 and aarch64 and Windows x86_64), with ALPN; where it does not load
 (Windows, macOS) the listeners use the JDK's engine, as with `jdk`. The engine in use is logged at startup.
 
 **Notes**

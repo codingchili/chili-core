@@ -99,8 +99,9 @@ dependencies {
         runtimeOnly("io.netty:netty-codec-native-quic:4.2.18.Final:${platform}")
     }
 
-    /* the native transport (epoll) and TLS engine (BoringSSL) on Linux, system.yaml nativeTransport and sslEngine:
-     * elsewhere (Windows, macOS) Vert.x falls back to NIO and the listeners to the JDK's TLS. Vert.x has the epoll
+    /* the native transport (epoll) and TLS engine (BoringSSL) on Linux, BoringSSL also on Windows (x86_64), system.yaml
+     * nativeTransport and sslEngine: elsewhere (macOS) and for the transport on Windows (no epoll there) Vert.x falls
+     * back to NIO and the listeners to the JDK's TLS. Vert.x has the epoll
      * transport built in, it needs only netty's jar. Keep epoll at the netty version of vert.x and tcnative at the
      * version of netty-tcnative-classes (gradlew :core:dependencies | grep -E "netty-transport |tcnative"). tcnative
      * is not transitive: its pom adds the natives of every platform (and netty-jni-util's sources). */
@@ -108,6 +109,7 @@ dependencies {
         runtimeOnly("io.netty:netty-transport-native-epoll:4.2.18.Final:${platform}")
         runtimeOnly("io.netty:netty-tcnative-boringssl-static:2.0.84.Final:${platform}") { transitive = false }
     }
+    runtimeOnly("io.netty:netty-tcnative-boringssl-static:2.0.84.Final:windows-x86_64") { transitive = false }
 
     implementation('io.dropwizard.metrics:metrics-jvm:4.2.40')
 

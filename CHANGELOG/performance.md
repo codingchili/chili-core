@@ -70,7 +70,9 @@ Compiled with `gradlew build -x test` (configuration cache on). No tests have ru
   platform, plus `netty-transport-classes-epoll` 160 KB) and `netty-tcnative-boringssl-static` 2.0.84 (1.3-1.4 MB per
   platform, not transitive: its pom adds every platform). Vert.x 5.2 has the epoll transport built in. It would pick
   io_uring only where epoll is missing or does not load, io_uring is not included.
-- Fallback: where the natives do not load (Windows, macOS, a noexec temp directory) Vert.x runs on NIO and the
+- `netty-tcnative-boringssl-static` also for windows-x86_64 (1.4 MB): OpenSSL on Windows too; the transport there
+  stays NIO (epoll is Linux only, netty has no Windows native transport).
+- Fallback: where the natives do not load (macOS, a noexec temp directory; the transport on Windows) Vert.x runs on NIO and the
   listeners on the JDK's engine (`SslEngine.active()`, checks `OpenSSLEngineOptions.isAvailable()` and ALPN). One line
   at startup names both and why a native one is not used, e.g. `Network transport epoll, TLS engine openssl
   (BoringSSL).`; the status report has `vertx.transport` and `vertx.sslEngine`.
