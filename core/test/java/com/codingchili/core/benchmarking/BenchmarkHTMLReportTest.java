@@ -23,7 +23,8 @@ public class BenchmarkHTMLReportTest extends BenchmarkReportTestCases {
     public void setUp() {
         super.setUp();
         report = new BenchmarkHTMLReport(groups);
-        report.template("/main/resources/benchmarking/report.jade");
+        // relative to the working directory: a leading slash is an absolute path on Linux, which is used as it is.
+        report.template("main/resources/benchmarking/report.jade");
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.Set;
 
 import com.codingchili.core.context.CoreRuntimeException;
+import com.codingchili.core.files.Configurations;
 import com.codingchili.core.listener.transport.*;
 import com.codingchili.core.protocol.Serializer;
 
@@ -203,12 +204,18 @@ public class ListenerSettingsTest {
 
     @Test
     public void testAlpnIsEnabledByDefault() {
-        // the certificate is generated when the default keystore is missing.
-        ListenerSettings settings = new ListenerSettings().setSecure(true);
-        Assert.assertTrue(settings.getSecurity().isUseAlpn());
+        // a keystore that is not configured is refused (MissingKeyStoreException), no longer replaced by a generated
+        // certificate: the default keystore is configured as a generated one.
+        Configurations.security().addKeystore().setAuto().build();
+        try {
+            ListenerSettings settings = new ListenerSettings().setSecure(true);
+            Assert.assertTrue(settings.getSecurity().isUseAlpn());
 
-        settings.setAlpn(false);
-        Assert.assertFalse(settings.getSecurity().isUseAlpn());
+            settings.setAlpn(false);
+            Assert.assertFalse(settings.getSecurity().isUseAlpn());
+        } finally {
+            Configurations.reset();
+        }
     }
 
     @Test
