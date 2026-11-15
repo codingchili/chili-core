@@ -758,6 +758,16 @@ Tests: `SecretRotationTest` (7), `AuthenticationGeneratorIT`, `TokenFactoryTest`
   expires). `Request.timeout()` and `TimerSource` stay int ms; the status report keeps its `*Ms` numbers.
 - Tests: `DurationsTest` (14: parsing, formatting, the old numbers of every converted setting, the Vert.x options).
 
+## JitPack: Gradle runs on JDK 21, the JDK 27 toolchain is downloaded
+
+JitPack failed on the 1.4.8 tag: `openjdk27` in `jitpack.yml` maps to `sdk install java 27.0.0+35-open`, whose download
+fails on JitPack (its SDKMAN can't self-update either), so no JDK was installed. `jitpack.yml` now uses
+`openjdk21` to run Gradle 9.8.1. The `JavaLanguageVersion.of(27)` toolchain is provisioned by the foojay resolver that
+`settings.gradle` already applies (foojay lists Temurin/Zulu/Semeru 27.0.1 for linux x64). This is the same setup as
+local builds, where Gradle runs on JDK 25 and uses a downloaded Temurin 27.
+- Verified locally: `compileJava` passes with Gradle running on JDK 21. Not yet verified on JitPack, and it only applies
+  to tags or commits that contain the new `jitpack.yml`.
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

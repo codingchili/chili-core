@@ -1,2 +1,5 @@
+# JitPack cannot install JDK 27 (openjdk27 -> sdk install java 27.0.0+35-open fails).
+# Gradle runs on the LTS JDK and the toolchain (JavaLanguageVersion.of(27) in build.gradle)
+# is downloaded by the foojay resolver in settings.gradle.
 jdk:
-  - openjdk27
+  - openjdk21
