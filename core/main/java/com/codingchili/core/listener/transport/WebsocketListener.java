@@ -12,6 +12,7 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.handler.BodyHandler;
 
 import java.util.UUID;
+import java.util.function.Function;
 
 import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.configuration.RestHelper;
@@ -34,6 +35,8 @@ public class WebsocketListener implements CoreListener {
     private CoreContext core;
     private CoreHandler handler;
     private Logger logger;
+    // names the raw protocol of an upgrade request, null: every websocket as configured.
+    private Function<String, String> raw;
 
     @Override
     public void init(CoreContext core) {
@@ -56,6 +59,27 @@ public class WebsocketListener implements CoreListener {
     @Override
     public CoreListener handler(CoreHandler handler) {
         this.handler = handler;
+        return this;
+    }
+
+    /**
+     * Serves some websockets raw: in binary frames and without permessage-deflate (or deflate-frame), also when the
+     * client offers it, for an application that compresses its messages itself (with a dictionary, a message for
+     * many clients once). The other websockets of the listener are served as configured, on the same port. The
+     * client asks for it in its upgrade request, by its uri (a query parameter, a path). Decided per upgrade
+     * request on the event loop of the connection, before the extensions are negotiated: the selector may answer
+     * differently from one connection to the next (a setting that is reloaded), a connection keeps what it got.
+     * <p>
+     * The raw protocol is the property {@link CoreStrings#PROTOCOL_RAW} of the connection. Its messages from the
+     * client are read as in any other (text or binary frames), the writes to it are binary frames.
+     *
+     * @param raw given the uri of an upgrade request (its path and query, as the client sent it), the name of the
+     *            raw protocol to serve the websocket with, null to serve it as configured. Must not throw.
+     *            Set before the listener starts.
+     * @return fluent
+     */
+    public WebsocketListener raw(Function<String, String> raw) {
+        this.raw = raw;
         return this;
     }
 
@@ -93,6 +117,7 @@ public class WebsocketListener implements CoreListener {
         handlerPromise.future()
                 .compose(v -> core.vertx().createHttpServer(settings.getHttpOptions(), settings.getSecurity())
                         .exceptionHandler(ListenerExceptionLogger.handler(logger))
+                        .connectionHandler((raw == null) ? null : RawWebsocket.installer(raw))
                         .webSocketHandler(socket -> {
                             Connection connection = connected(socket);
 
@@ -111,7 +136,8 @@ public class WebsocketListener implements CoreListener {
     }
 
     private Connection connected(ServerWebSocket socket) {
-        boolean isBinary = settings.isBinaryWebsockets();
+        var protocol = (raw == null) ? null : RawWebsocket.protocol(socket);
+        boolean isBinary = settings.isBinaryWebsockets() || protocol != null;
 
         return new Connection((msg) -> {
             if (isBinary) {
@@ -131,7 +157,8 @@ public class WebsocketListener implements CoreListener {
         }, UUID.randomUUID().toString())
                 .closer(socket::close)
                 .setProperty(PROTOCOL_CONNECTION, settings.proxies().client(
-                        socket.remoteAddress().host(), socket.headers().getAll(PROTOCOL_FORWARDED_FOR)));
+                        socket.remoteAddress().host(), socket.headers().getAll(PROTOCOL_FORWARDED_FOR)))
+                .setProperty(PROTOCOL_RAW, protocol);
     }
 
     private void handle(Connection connection, Buffer buffer) {
