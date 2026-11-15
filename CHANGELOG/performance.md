@@ -87,3 +87,11 @@ Compiled with `gradlew build -x test` (configuration cache on). No tests have ru
   JDK/NIO tests pass and the line reads `Network transport nio (native transport unavailable: ...), TLS engine jdk
   (openssl unavailable: ...)`. The listener ITs, `HttpVersionsIT`, `QuicListenerIT` and `ProxiesIT` pass on epoll
   with OpenSSL.
+
+## A request without a token: no SecureRandom draw
+
+- `Token` gets its placeholder domain (a request without a token, `Request.parseToken`, and every token before its
+  domain is set) from a thread-local random UUID instead of `UUID.randomUUID()`: that took the shared SecureRandom
+  lock and read `/dev/urandom` on the event loop for each such request (seen in JFR on the authentication and registry
+  handlers). The domain stays random and unique; the token is expired and never verified, nothing depended on it
+  being unpredictable. Test: `UnverifiedTokenTest` (2).
