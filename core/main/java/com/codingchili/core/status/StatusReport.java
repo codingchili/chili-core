@@ -11,6 +11,7 @@ import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.configuration.Environment;
 import com.codingchili.core.configuration.system.SystemSettings;
 import com.codingchili.core.context.CoreContext;
+import com.codingchili.core.context.SystemContext;
 
 /**
  * Creates the status report of an application from what can be observed about the JVM, vertx and the context.
@@ -128,6 +129,8 @@ public class StatusReport {
         return new JsonObject()
                 .put("clustered", core.vertx().isClustered())
                 .put("nativeTransport", core.vertx().isNativeTransportEnabled())
+                .put("transport", SystemContext.transport(core.vertx()))
+                .put("sslEngine", core.system().getSslEngine().active().name())
                 .put("deployments", core.vertx().deploymentIDs().size())
                 .put("blockingTasks", core.blockingTasks())
                 .put("eventLoopPoolSize", options.getEventLoopPoolSize())

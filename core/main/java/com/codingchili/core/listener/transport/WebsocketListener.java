@@ -91,7 +91,7 @@ public class WebsocketListener implements CoreListener {
 
         var handlerPromise = Promise.<Void>promise();
         handlerPromise.future()
-                .compose(v -> core.vertx().createHttpServer(settings.getHttpOptions(), settings.getSecurity())
+                .compose(v -> settings.createHttpServer(core.vertx())
                         .exceptionHandler(ListenerExceptionLogger.handler(logger))
                         .webSocketHandler(socket -> {
                             Connection connection = connected(socket);

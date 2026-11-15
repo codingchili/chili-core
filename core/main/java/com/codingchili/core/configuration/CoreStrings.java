@@ -320,6 +320,17 @@ public abstract class CoreStrings {
         return "HTTP/3 requires TLS: set secure: true on the listener, or remove HTTP_3 from the versions.";
     }
 
+    /**
+     * @param transport   the network transport of Vert.x: epoll, io_uring, kqueue or nio.
+     * @param unavailable why the native transport is not used although it is enabled, null if it is used or disabled.
+     * @param tls         the TLS engine of the listeners, see {@link com.codingchili.core.security.SslEngine#describe()}.
+     * @return the line logged at startup.
+     */
+    public static String getTransportStarted(String transport, String unavailable, String tls) {
+        return String.format("Network transport %s%s, TLS engine %s.", transport,
+                (unavailable != null) ? " (native transport unavailable: " + unavailable + ")" : "", tls);
+    }
+
     public static String getRequestMalformed(String reason) {
         return String.format("Malformed request: %s", reason);
     }
