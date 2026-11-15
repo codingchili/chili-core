@@ -791,6 +791,19 @@ Tests: `SecretRotationTest` (7), `AuthenticationGeneratorIT`, `TokenFactoryTest`
 - Tests: `ConnectionTest` (null property, four threads), `SystemContextTest.aDeployableChoosesItsOptions` (a handler
   on a worker of its own pool). `ListenerSettingsTest.testAlpnIsEnabledByDefault` fails on master too (keystore).
 
+## Connection close: closed by a peer close, handlers once and in order, late handlers run at once (1.4.9)
+
+- `Connection.runCloseHandlers()` (the transport reports a close, by the server or the peer) marks the connection
+  closed (`isClosed()`, so a later `close()` does not close the transport again) and runs the handlers once, in the
+  order they were added (a handler added again under its name keeps its place). A handler that throws does not keep
+  the others from running; the first error is thrown after.
+- A handler added after the handlers ran runs at once on the calling thread: work that completes after the client
+  left (a login verified on a worker, a join) cleans up after itself instead of leaking (Mutable Bunnies: an account
+  locked out until the realm restarted when its socket closed during the token check).
+- `RestRequest` drops a write after its connection closed (its close handler committed the response).
+- The API is unchanged. Tests: `ConnectionTest` (order, a peer close, a late handler, a handler added during the
+  close on another thread, 200 rounds; a failing handler).
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

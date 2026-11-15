@@ -17,11 +17,18 @@ import static com.codingchili.core.configuration.CoreStrings.PROTOCOL_CONNECTION
  * <p>
  * Thread safe: the properties, the close handlers and the close may be used from any thread (a listener that runs
  * on several event loops, the handlers of other contexts that look a connection up).
+ * <p>
+ * The close handlers run once, in the order they were added (a handler added again under its name keeps its place),
+ * when the transport reports the close ({@link #runCloseHandlers()}) or at {@link #close()} without a transport. A
+ * handler added after that runs at once: work that completes after the client left (a login, a join) cleans up after
+ * itself.
  */
 public class Connection implements Messageable {
     public static final String ID = "id";
     private final Map<String, String> properties = new ConcurrentHashMap<>();
-    private final Map<String, Runnable> closeHandlers = new ConcurrentHashMap<>();
+    // the close handlers in the order they were added, null once they ran: guarded by itself.
+    private Map<String, Runnable> closeHandlers = new LinkedHashMap<>();
+    private final Object closing = new Object();
     private final Consumer<Object> writer;
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile BiConsumer<Consumer<Object>, Object> proxy;
@@ -90,14 +97,21 @@ public class Connection implements Messageable {
     }
 
     /**
-     * Adds a listener for the close event.
+     * Adds a listener for the close event. The handlers run in the order they were added; one added again under its
+     * name is replaced in its place. Added after the close handlers ran, it runs at once on the calling thread.
      *
      * @param name         the name of the close handler so that it can be removed or updated.
      * @param closeHandler called after the connection is closed.
      * @return fluent.
      */
     public Connection onCloseHandler(String name, Runnable closeHandler) {
-        closeHandlers.put(name, closeHandler);
+        synchronized (closing) {
+            if (closeHandlers != null) {
+                closeHandlers.put(name, closeHandler);
+                return this;
+            }
+        }
+        closeHandler.run();
         return this;
     }
 
@@ -106,7 +120,11 @@ public class Connection implements Messageable {
      * @return fluent.
      */
     public Connection removeCloseHandler(String name) {
-        closeHandlers.remove(name);
+        synchronized (closing) {
+            if (closeHandlers != null) {
+                closeHandlers.remove(name);
+            }
+        }
         return this;
     }
 
@@ -141,19 +159,44 @@ public class Connection implements Messageable {
     }
 
     /**
-     * @return true if {@link #close()} was called.
+     * @return true if {@link #close()} was called or the transport reported the close.
      */
     public boolean isClosed() {
         return closed.get();
     }
 
     /**
-     * executes the close handlers registered on the connection. Does not actually
-     * close the connection itself, see {@link #close()}. This method is primarily intended to be called by
-     * the listener which created the connection.
+     * Executes the close handlers registered on the connection, once, in the order they were added: the connection
+     * is closed from now on ({@link #isClosed()}) and a handler added later runs at once. Does not actually close the
+     * connection itself, see {@link #close()}. This method is primarily intended to be called by the listener which
+     * created the connection, when its transport closed (by the server or the peer). A handler that throws does not
+     * keep the others from running: the first error is thrown once all ran.
      */
     public void runCloseHandlers() {
-        closeHandlers.values().forEach(Runnable::run);
+        Collection<Runnable> handlers;
+        synchronized (closing) {
+            if (closeHandlers == null) {
+                return;
+            }
+            closed.set(true);
+            handlers = closeHandlers.values();
+            closeHandlers = null;
+        }
+        RuntimeException error = null;
+        for (var handler : handlers) {
+            try {
+                handler.run();
+            } catch (RuntimeException e) {
+                if (error == null) {
+                    error = e;
+                } else {
+                    error.addSuppressed(e);
+                }
+            }
+        }
+        if (error != null) {
+            throw error;
+        }
     }
 
     /**
