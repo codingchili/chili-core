@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -23,7 +24,7 @@ public class Token implements Serializable {
      */
     public static final long NEVER = 253402300799L;
     private Map<String, Object> properties = new HashMap<>();
-    private String domain = UUID.randomUUID().toString();
+    private String domain = unverified();
     private String key = "";
     private Long expiry;
 
@@ -31,6 +32,16 @@ public class Token implements Serializable {
      * Creates a new empty unverified token.
      */
     public Token() {
+    }
+
+    /**
+     * @return the domain of a token until one is set: random, so that it names no account or service (a request
+     * without a token gets an expired token with it). From a thread-local generator, not SecureRandom (UUID#randomUUID
+     * takes its lock and reads /dev/urandom): it protects nothing, the token is never verified with it.
+     */
+    private static String unverified() {
+        var random = ThreadLocalRandom.current();
+        return new UUID(random.nextLong(), random.nextLong()).toString();
     }
 
     /**

@@ -768,6 +768,75 @@ local builds, where Gradle runs on JDK 25 and uses a downloaded Temurin 27.
 - Verified locally: `compileJava` passes with Gradle running on JDK 21. Not yet verified on JitPack, and it only applies
   to tags or commits that contain the new `jitpack.yml`.
 
+## Listener ITs no longer flaky; TLS with a keystore whose entry is not named after the file (1.4.9)
+
+- **Fix (main code):** `KeyStoreReference.getAlias()` (the name of the keystore in the configuration, by default its
+  file name) overrides Vert.x's `KeyStoreOptionsBase.getAlias()` (the entry to use), so Vert.x 5.2 failed every TLS
+  server with a file keystore whose entry has another name: "alias does not exist in the keystore: test_key.jks".
+  `TrustAndKeyProvider` now gives Vert.x plain `KeyStoreOptions` (type, provider, password, bytes, no alias). This is
+  why `QuicListenerIT` failed 7 of 8 tests in every run. The Mutable Bunnies keystore names its entry `keystore.jks`,
+  like its file, so it was not affected. Test: `SecuritySettingsTest.keyStoreServesTlsWhenItsNameIsNotTheNameOfItsEntry`.
+- **Flaky tests:** Vert.x 5 closes a `NetClient`, `WebSocketClient`, `HttpClient`, `QuicClient` or `DatagramSocket`
+  that is garbage collected, with its connections. The listener ITs created one per request and only referenced it
+  from callbacks: a GC while the response was pending lost it, and the test timed out (shown with a forced GC: TCP and
+  websocket timed out every time). `ListenerTestCases` now keeps the clients (`keep`) and closes them after each test,
+  undeploys each test's listeners (`deploy`), reports a failed deploy before reading the port, and `sendRequest`
+  returns a `Future` that fails on a failed connect or a connection closed before the response, instead of throwing
+  in a callback (a timeout). The TCP test reads until the bytes are a whole JSON object (responses are not framed).
+- Verified: each listener IT 5 runs on its own and the five together 3 runs, all green (before: QUIC 5 of 5 runs failed;
+  TCP, UDP, websocket and REST passed 5 of 5 idle, the GC made TCP and websocket fail).
+- Open: `QuicListenerIT.testAlpnMismatchFails` takes about 4 s (the QUIC client sees the channel closed only then).
+
+## Deployment options of a deployable; thread-safe connections (1.4.9)
+
+- `DeploymentAware.options(DeploymentOptions)` (default: unchanged): a deployable may change its options, for example
+  a worker context on a named pool (`ThreadingModel.WORKER`: its tasks run one at a time, in order). `SystemContext`
+  applies it, `ClusterListener` passes on the options of its handler. Used by Mutable Bunnies to run the game instances
+  on threads of their own, off the event loops of the client connections.
+- `Connection` is thread safe: the properties and close handlers are concurrent maps (a null property removes it),
+  `close()` runs once whatever the threads, and the proxy and closer are volatile. The instances of a listener on
+  several event loops, and handlers on other contexts, read the properties of a connection and close it.
+- `ListenerSettings`: the listen ports are a concurrent set (several instances of a listener add theirs at once) and
+  the parsed proxies are published safely.
+- Tests: `ConnectionTest` (null property, four threads), `SystemContextTest.aDeployableChoosesItsOptions` (a handler
+  on a worker of its own pool). `ListenerSettingsTest.testAlpnIsEnabledByDefault` fails on master too (keystore).
+
+## Connection close: closed by a peer close, handlers once and in order, late handlers run at once (1.4.9)
+
+- `Connection.runCloseHandlers()` (the transport reports a close, by the server or the peer) marks the connection
+  closed (`isClosed()`, so a later `close()` does not close the transport again) and runs the handlers once, in the
+  order they were added (a handler added again under its name keeps its place). A handler that throws does not keep
+  the others from running; the first error is thrown after.
+- A handler added after the handlers ran runs at once on the calling thread: work that completes after the client
+  left (a login verified on a worker, a join) cleans up after itself instead of leaking (Mutable Bunnies: an account
+  locked out until the realm restarted when its socket closed during the token check).
+- `RestRequest` drops a write after its connection closed (its close handler committed the response).
+- The API is unchanged. Tests: `ConnectionTest` (order, a peer close, a late handler, a handler added during the
+  close on another thread, 200 rounds; a failing handler).
+
+## A websocket that does not read: its write queue in the connection
+
+- `ListenerSettings.writeQueueBytes` (default 0: Vert.x's): the unsent bytes of a websocket over which its write queue
+  is full (`setWriteQueueMaxSize`, the high water mark of its channel). `Connection.writeQueueFull()` tells whether the
+  transport holds more than that (false for a transport that does not tell, `writeQueueFull(BooleanSupplier)` sets it;
+  `WebsocketListener` does). Mutable Bunnies closes a client whose queue passes 1 MB: a client that stops reading but
+  keeps pinging no longer grows the server's memory.
+- Tests: `ConnectionTest.theWriteQueueIsFullWhenTheTransportSays`.
+
+## Raw websockets: per connection without permessage-deflate, in binary frames (1.4.9)
+
+- `WebsocketListener.raw(Function<String, String>)`: given the uri of a websocket upgrade request, the selector names
+  a raw protocol, or null. A raw websocket is served without permessage-deflate (or deflate-frame), also when the
+  client offers it, and is written in binary frames; the others on the same port as configured. For an application
+  that compresses its messages itself (a zstd dictionary, one compression of a message for many clients), so it needs
+  no second port: Vert.x negotiates the extensions per server. The protocol is the connection's property `raw`
+  (`CoreStrings.PROTOCOL_RAW`). Decided per upgrade request, so a selector that follows a reloaded setting changes
+  the connections that come after.
+- How: a small Netty handler (`RawWebsocket`) in front of Vert.x's `WebSocketServerExtensionHandler` of each HTTP/1.x
+  connection (installed by the server's connection handler) removes `Sec-WebSocket-Extensions` from the upgrade
+  request the selector names and marks the channel; it leaves the pipeline after the upgrade request.
+- Test: `RawWebsocketTest` (one listener: a deflate text connection, raw binary ones, both at once, binary frames read).
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

@@ -73,7 +73,7 @@ shutdownHookTimeout: 30s    # the whole shutdown, including the delay. Running b
 
 `/status` returns a JSON object with these sections: `state` (`RUNNING` or `SHUTTING_DOWN`), `ready`, `application`
 (version, host, process id, uptime), `readiness` (as above), `jvm` (heap and non-heap memory, threads, garbage
-collection, CPU, operating system), `vertx` (clustered, thread pools, deployments, running blocking tasks), `settings` (counts and
+collection, CPU, operating system), `vertx` (clustered, the network `transport` (`epoll` or `nio`) and `sslEngine` (`openssl` or `jdk`) in use, thread pools, deployments, running blocking tasks), `settings` (counts and
 timeouts, no secrets) and `metrics`. The metrics are the snapshot of the metric collector, see
 [configuration](configuration): they are empty unless `metrics` are enabled in `system.yaml`.
 

@@ -164,7 +164,11 @@ public class StatusService implements CoreService {
         router.route().handler(routing -> json(routing, HttpResponseStatus.NOT_FOUND,
                 new JsonObject().put("error", "not found")));
 
-        core.vertx().createHttpServer(http, settings.getSecurity())
+        core.vertx().httpServerBuilder()
+                .with(http)
+                .with(settings.getSecurity())
+                .with(settings.getSslEngine())
+                .build()
                 .requestHandler(router)
                 .exceptionHandler(logger::onError)
                 .listen(settings.getPort(), host)

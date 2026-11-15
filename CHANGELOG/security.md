@@ -56,6 +56,21 @@ Findings come from reading the code; no exploit tests have been written and noth
 - `SecretFactory` uses `SecureRandom`; defaults are HmacSHA512 and 64-byte secrets.
 - Request body size limits apply on REST and WebSocket.
 
+## Client refusals are not errors (log flooding)
+
+Found with a game client probing a server: anyone who could reach a listener filled its error log, one ERROR per
+message, without logging in (a route it is not authorized for, a route that does not exist, a message that is not
+json). `Protocol.process` now logs those refusals (`AuthorizationRequiredException`, `HandlerMissingException`,
+`MessageTypeMismatchException`, `DecodeException`) at DEBUG as `request.refused` and still answers them; faults stay
+errors. The websocket and TCP listeners answer a message that does not decode (or is nested beyond the parser's
+limit) with BAD instead of letting the exception reach the context, and the websocket listener checks the size before
+decoding. Tests: `ProtocolRefusalTest`, `WebsocketListenerIT.malformedMessagesAreAnsweredAndTheConnectionStays`.
+The listeners' exception handlers (`ListenerExceptionLogger.handler`) log what the peer causes (a closed connection,
+a corrupt or oversized websocket frame, a reset) at DEBUG as `connection.failed`; other exceptions stay errors
+(`ListenerExceptionLoggerTest`). A connection can carry its own limit (`Connection.maxRequestBytes(int)`, e.g. raised for an authenticated admin):
+the websocket listener checks it before decoding, falling back to the listener's `maxRequestBytes`
+(`WebsocketListenerIT.theLimitOfAConnectionIsCheckedBeforeDecoding`). A per-connection message rate is the application's (the game server adds one).
+
 ## Encrypted configuration values, secrets store, bake, node keys (1.4.9)
 
 - `enc:v1:` values (`EncryptedValue`): X25519 + HKDF-SHA256 + ChaCha20-Poly1305 (JDK only), the data key wrapped once
@@ -99,3 +114,12 @@ Findings come from reading the code; no exploit tests have been written and noth
   TCP, UDP and QUIC are unchanged (no headers).
 - Tests: `ProxiesTest` (trusted/untrusted peer, chains, spoofed hops, ranges, IPv6, invalid entries, configuration),
   `ProxiesIT` (REST and websocket listeners: trusted, untrusted, no proxies, chain, invalid entry).
+
+## The handler hears of a connection when it opens (silent sockets)
+
+- `CoreHandler.connected(Connection)`, a default no-op: the websocket, TCP and QUIC listeners call it when a client
+  opens a connection, on its event loop and before its first message, with the `Connection` its requests carry.
+  Before, a handler saw a connection only at its first message: one that never sent stayed open until the listener's
+  idle timeout. An application can now close a socket that stays silent (the game server: 5 s). REST, UDP and cluster
+  (no connections) do not call it.
+- Tests: `WebsocketListenerIT`, `TcpListenerIT`, `QuicListenerIT` `theHandlerIsToldOfAConnectionWhenItOpens`.

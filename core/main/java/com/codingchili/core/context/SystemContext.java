@@ -1,5 +1,6 @@
 package com.codingchili.core.context;
 
+import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.configuration.system.SystemSettings;
 import com.codingchili.core.files.Configurations;
 import com.codingchili.core.listener.*;
@@ -11,6 +12,7 @@ import com.codingchili.core.metrics.MetricCollector;
 import com.codingchili.core.metrics.MetricSettings;
 import io.vertx.core.*;
 import io.vertx.core.eventbus.EventBus;
+import io.vertx.core.transport.Transport;
 import io.vertx.spi.cluster.hazelcast.ConfigUtil;
 import io.vertx.spi.cluster.hazelcast.HazelcastClusterManager;
 import com.hazelcast.config.Config;
@@ -137,8 +139,28 @@ public class SystemContext implements CoreContext {
                     MetricSettings.REGISTRY_NAME
             );
             StartupListener.publish(this);
+            logger.log(transports());
             initialized.set(true);
         }
+    }
+
+    /**
+     * @param vertx a Vert.x instance.
+     * @return the name of its network transport: epoll, io_uring or kqueue when it is native, else nio.
+     */
+    public static String transport(Vertx vertx) {
+        return vertx.isNativeTransportEnabled() ? Transport.nativeTransport().name() : Transport.NIO.name();
+    }
+
+    private String transports() {
+        SystemSettings system = Configurations.system();
+        String unavailable = null;
+
+        if (system.isNativeTransport() && !vertx.isNativeTransportEnabled()) {
+            Throwable cause = vertx.unavailableNativeTransportCause();
+            unavailable = (cause != null) ? cause.getMessage() : "none for " + System.getProperty("os.name");
+        }
+        return CoreStrings.getTransportStarted(transport(vertx), unavailable, system.getSslEngine().describe());
     }
 
     @Override
@@ -255,7 +277,8 @@ public class SystemContext implements CoreContext {
             case CoreService none2 -> system().getServices();
             default -> system().getHandlers();
         };
-        return new DeploymentOptions().setInstances(instances);
+        var options = new DeploymentOptions().setInstances(instances);
+        return (deployable instanceof DeploymentAware aware) ? aware.options(options) : options;
     }
 
     private Future<String> track(Future<String> deployment) {

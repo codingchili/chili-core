@@ -44,7 +44,10 @@ public class RestRequest extends AbstractRequest {
     public Connection connection() {
         if (connection == null) {
             connection = new Connection((object) -> {
-
+                if (connection.isClosed()) {
+                    // the response was committed when the connection closed (its close handler ends it).
+                    return;
+                }
                 // write the status code if not already written.
                 connection.getProperty(HEADERS_SENT).orElseGet(() -> {
                     request.response().setStatusCode(HttpResponseStatus.OK.code());

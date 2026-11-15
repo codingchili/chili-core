@@ -1,5 +1,9 @@
 package com.codingchili.core.context;
 
+import io.vertx.core.DeploymentOptions;
+import io.vertx.core.Promise;
+import io.vertx.core.ThreadingModel;
+import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.unit.Async;
 import io.vertx.ext.unit.TestContext;
@@ -11,9 +15,12 @@ import org.junit.runner.RunWith;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.codingchili.core.configuration.system.SystemSettings;
 import com.codingchili.core.files.Configurations;
+import com.codingchili.core.listener.CoreHandler;
+import com.codingchili.core.listener.Request;
 import com.codingchili.core.logging.AbstractLogger;
 import com.codingchili.core.logging.Logger;
 import com.codingchili.core.testing.ContextMock;
@@ -143,6 +150,55 @@ public class SystemContextTest {
             interval.set(1000);
             countdown.decrementAndGet();
         });
+    }
+
+    @Test
+    public void aDeployableChoosesItsOptions(TestContext test) {
+        // a handler is deployed in a cluster listener, which passes the options of the handler on.
+        var started = new AtomicReference<String>();
+        context.handler(() -> new WorkerHandler(started)).onComplete(test.asyncAssertSuccess(id -> {
+            test.assertNotNull(started.get(), "started on a worker context");
+            test.assertTrue(started.get().startsWith(WorkerHandler.POOL), "on a thread of its pool: " + started.get());
+        }));
+    }
+
+    /**
+     * Deployed on a worker context of a named pool: records the thread it started on.
+     */
+    private static class WorkerHandler implements CoreHandler<Request>, DeploymentAware {
+        private static final String POOL = "system-context-test";
+        private final AtomicReference<String> started;
+
+        private WorkerHandler(AtomicReference<String> started) {
+            this.started = started;
+        }
+
+        @Override
+        public String address() {
+            return POOL;
+        }
+
+        @Override
+        public void handle(Request request) {
+        }
+
+        @Override
+        public int instances() {
+            return 1;
+        }
+
+        @Override
+        public DeploymentOptions options(DeploymentOptions options) {
+            return options.setThreadingModel(ThreadingModel.WORKER).setWorkerPoolName(POOL).setWorkerPoolSize(1);
+        }
+
+        @Override
+        public void start(Promise<Void> start) {
+            if (Vertx.currentContext().isWorkerContext()) {
+                started.set(Thread.currentThread().getName());
+            }
+            start.complete();
+        }
     }
 
     @FunctionalInterface

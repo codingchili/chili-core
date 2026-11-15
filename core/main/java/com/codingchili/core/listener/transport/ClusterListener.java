@@ -1,5 +1,6 @@
 package com.codingchili.core.listener.transport;
 
+import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Promise;
 
 import java.util.stream.Stream;
@@ -45,7 +46,7 @@ public class ClusterListener implements CoreListener, DeploymentAware {
             Stream.of(handler.address().split(","))
                     .forEach(address -> {
                         core.bus().consumer(address)
-                                .exceptionHandler(logger::onError)
+                                .exceptionHandler(ListenerExceptionLogger.handler(logger))
                                 .handler(message -> handler.handle(new ClusterRequest(message)));
                     });
         });
@@ -61,6 +62,11 @@ public class ClusterListener implements CoreListener, DeploymentAware {
     public int instances() {
         return (handler instanceof DeploymentAware) ?
                 ((DeploymentAware) handler).instances() : Configurations.system().getHandlers();
+    }
+
+    @Override
+    public DeploymentOptions options(DeploymentOptions options) {
+        return (handler instanceof DeploymentAware aware) ? aware.options(options) : options;
     }
 
     @Override

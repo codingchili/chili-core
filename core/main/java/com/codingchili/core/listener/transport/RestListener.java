@@ -90,9 +90,9 @@ public class RestListener implements CoreListener {
         var handlerPromise = Promise.<Void>promise();
 
         handlerPromise.future()
-                .compose(v -> core.vertx().createHttpServer(settings.getHttpOptions(), settings.getSecurity())
+                .compose(v -> settings.createHttpServer(core.vertx())
                         .requestHandler(router)
-                        .exceptionHandler(logger::onError)
+                        .exceptionHandler(ListenerExceptionLogger.handler(logger))
                         .listen(settings.getPort(), getBindAddress()))
                 .onSuccess(result -> {
                     settings.addListenPort(result.actualPort());
