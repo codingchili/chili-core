@@ -21,13 +21,20 @@ import com.codingchili.core.context.CoreRuntimeException;
 import com.codingchili.core.protocol.Serializer;
 import com.codingchili.core.security.TrustAndKeyProvider;
 import io.vertx.core.http.HttpVersion;
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpServer;
+import io.vertx.core.internal.VertxInternal;
+import io.vertx.core.net.NetServer;
 import io.vertx.core.net.QuicServerConfig;
+import io.vertx.core.net.SSLEngineOptions;
 import io.vertx.core.net.ServerSSLOptions;
 import io.vertx.core.net.TcpServerConfig;
+import io.vertx.core.net.impl.tcp.NetServerBuilder;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonSerialize;
 
 import static com.codingchili.core.files.Configurations.security;
+import static com.codingchili.core.files.Configurations.system;
 
 /**
  * Settings for transport listeners.
@@ -453,6 +460,42 @@ public class ListenerSettings {
     public ListenerSettings setSecurity(ServerSSLOptions ssl) {
         this.security = ssl;
         return this;
+    }
+
+    /**
+     * @return the TLS engine of the listener's server (system.yaml sslEngine, with its fallback), null if the
+     * listener is not secure.
+     */
+    @JsonIgnore
+    public SSLEngineOptions getSslEngine() {
+        return secure ? system().getSslEngine().options() : null;
+    }
+
+    /**
+     * @param vertx the instance that runs the server.
+     * @return an HTTP server with the HTTP options, the TLS configuration and the TLS engine of the listener.
+     */
+    public HttpServer createHttpServer(Vertx vertx) {
+        return vertx.httpServerBuilder()
+                .with(getHttpOptions())
+                .with(getSecurity())
+                .with(getSslEngine())
+                .build();
+    }
+
+    /**
+     * @param vertx the instance that runs the server.
+     * @return a TCP server with the TCP options, the TLS configuration and the TLS engine of the listener.
+     */
+    public NetServer createNetServer(Vertx vertx) {
+        ServerSSLOptions ssl = getSecurity();
+        // unlike the HTTP server, the TCP server only uses TLS when its configuration says so (it is not enabled by
+        // the ssl options). Vert.x 5.2 has no public API for the engine of a TcpServerConfig server
+        // (createNetServer(config, ssl) has no engine parameter): the builder that method uses takes one.
+        TcpServerConfig tcp = new TcpServerConfig(getTcp()).setSsl(ssl != null);
+        return new NetServerBuilder((VertxInternal) vertx, tcp, (ssl != null) ? ssl.copy() : null)
+                .sslEngine(getSslEngine())
+                .build();
     }
 
     /**

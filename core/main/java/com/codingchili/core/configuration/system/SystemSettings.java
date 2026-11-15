@@ -2,6 +2,7 @@ package com.codingchili.core.configuration.system;
 
 import com.codingchili.core.metrics.MetricSettings;
 import com.codingchili.core.protocol.Serializer;
+import com.codingchili.core.security.SslEngine;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import tools.jackson.databind.SerializationFeature;
 import io.vertx.core.VertxOptions;
@@ -60,6 +61,8 @@ public class SystemSettings implements Configurable {
     private Duration maxEventLoopExecuteTime = Duration.ofNanos(VertxOptions.DEFAULT_MAX_EVENT_LOOP_EXECUTE_TIME);
     private int eventLoops = Math.max(1, cores / 2);
     private int workerPoolSize = Math.max(1, cores / 2);
+    private boolean nativeTransport = true;
+    private SslEngine sslEngine = SslEngine.openssl;
 
     {
         System.setProperty("kryo.unsafe", String.valueOf(unsafe));
@@ -202,7 +205,8 @@ public class SystemSettings implements Configurable {
                     .setBlockedThreadCheckInterval(blockedThreadChecker.toMillis())
                     .setBlockedThreadCheckIntervalUnit(TimeUnit.MILLISECONDS)
                     .setMaxEventLoopExecuteTime(maxEventLoopExecuteTime.toNanos())
-                    .setMaxEventLoopExecuteTimeUnit(TimeUnit.NANOSECONDS);
+                    .setMaxEventLoopExecuteTimeUnit(TimeUnit.NANOSECONDS)
+                    .setPreferNativeTransport(nativeTransport);
         }
         return options;
     }
@@ -316,6 +320,43 @@ public class SystemSettings implements Configurable {
      */
     public SystemSettings setWorkerPoolSize(int workerPoolSize) {
         this.workerPoolSize = workerPoolSize;
+        return this;
+    }
+
+    /**
+     * @return true if Vert.x uses the native transport of the OS where it is available (epoll on Linux).
+     */
+    public boolean isNativeTransport() {
+        return nativeTransport;
+    }
+
+    /**
+     * The native transport replaces Java NIO in the event loops: epoll on Linux, where chili-core has its natives.
+     * Vert.x falls back to NIO where it does not load (other platforms, a noexec temp directory), the cause is logged
+     * at startup. Default true. Must be set before the launcher is invoked.
+     *
+     * @param nativeTransport false to use Java NIO.
+     * @return fluent
+     */
+    public SystemSettings setNativeTransport(boolean nativeTransport) {
+        this.nativeTransport = nativeTransport;
+        return this;
+    }
+
+    /**
+     * @return the TLS engine of the secure listeners, as configured: see {@link SslEngine#active()} for the one in use.
+     */
+    public SslEngine getSslEngine() {
+        return sslEngine;
+    }
+
+    /**
+     * @param sslEngine the TLS engine of the secure listeners (servers created after this is set): openssl (the
+     *                  default) uses BoringSSL where it loads (Linux) and the JDK elsewhere, jdk the JDK's SSLEngine.
+     * @return fluent
+     */
+    public SystemSettings setSslEngine(SslEngine sslEngine) {
+        this.sslEngine = sslEngine;
         return this;
     }
 

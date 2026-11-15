@@ -59,3 +59,29 @@ Compiled with `gradlew build -x test` (configuration cache on). No tests have ru
 ## Tests to run once the timeout issue is fixed
 
 `ProtocolTest` subclasses, the REST/cluster listener tests, `QueryTest`, the validator tests and the `ConsoleLogger` tests.
+
+## Native transport (epoll) and OpenSSL for TLS (1.4.9)
+
+- `system.yaml` `nativeTransport` (default true) sets `VertxOptions.preferNativeTransport`: the event loops run on
+  epoll instead of Java NIO. `sslEngine` (`openssl`, the default, or `jdk`) is the TLS engine of the secure listeners
+  (`ListenerSettings.getSslEngine()`, `createHttpServer`, `createNetServer`; REST, websocket, TCP and the status
+  service): BoringSSL from netty-tcnative, with ALPN.
+- Natives for linux-x86_64 and linux-aarch_64 (`core/build.gradle`): `netty-transport-native-epoll` 4.2.18 (42 KB per
+  platform, plus `netty-transport-classes-epoll` 160 KB) and `netty-tcnative-boringssl-static` 2.0.84 (1.3-1.4 MB per
+  platform, not transitive: its pom adds every platform). Vert.x 5.2 has the epoll transport built in. It would pick
+  io_uring only where epoll is missing or does not load, io_uring is not included.
+- Fallback: where the natives do not load (Windows, macOS, a noexec temp directory) Vert.x runs on NIO and the
+  listeners on the JDK's engine (`SslEngine.active()`, checks `OpenSSLEngineOptions.isAvailable()` and ALPN). One line
+  at startup names both and why a native one is not used, e.g. `Network transport epoll, TLS engine openssl
+  (BoringSSL).`; the status report has `vertx.transport` and `vertx.sslEngine`.
+- **Fix:** a secure `TcpListener` served plain TCP: Vert.x 5's `TcpServerConfig` needs `ssl: true`, which the HTTP
+  server sets from its ssl options and `createNetServer(config, ssl)` does not. `ListenerSettings.createNetServer` sets it.
+- Note for consumers: a local build publishes the classifiers (`artifactSelector` in the module metadata, `classifier`
+  in the pom), but the metadata JitPack served for the QUIC natives had none (only the classifier-less jars resolved):
+  a build on the JitPack artifact should declare the natives itself.
+- Tests: `SslEngineIT` (10: native transport and OpenSSL on Linux, the session of the HTTP/2 and TCP servers is
+  OpenSSL's or the JDK's as set, the REST, websocket and TCP listeners over TLS with each engine),
+  `SystemSettingsTest` (3). With `-Dio.netty.transport.noNative=true -Dio.netty.handler.ssl.noOpenSsl=true` the
+  JDK/NIO tests pass and the line reads `Network transport nio (native transport unavailable: ...), TLS engine jdk
+  (openssl unavailable: ...)`. The listener ITs, `HttpVersionsIT`, `QuicListenerIT` and `ProxiesIT` pass on epoll
+  with OpenSSL.

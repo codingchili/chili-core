@@ -275,6 +275,8 @@ The system configuration contains properties used for the framework core functio
 |consoleLogging| boolean determines if logging events are printed to console out. |
 |eventLoops| the number of event loop threads, defaults to half of the logical processors. |
 |workerPoolSize| the size of the worker pool. |
+|nativeTransport| boolean, default true: Vert.x runs its event loops on the native transport of the OS (epoll on Linux, chili-core has its natives for x86_64 and aarch64) instead of Java NIO, and falls back to NIO where it does not load. The transport in use is logged at startup and in the [status](status) report. |
+|sslEngine| the TLS engine of the secure listeners: `openssl` (default, BoringSSL from netty-tcnative, natives for Linux x86_64 and aarch64; the JDK's engine where it does not load) or `jdk`. The engine in use is logged at startup and in the [status](status) report. |
 |clusterTimeout| time until clustered messages are timed out, default `3s`. |
 |blockedThreadChecker| how often to check for blocked threads, default `1s`. |
 |maxEventLoopExecuteTime| the time the event loop may block until a warning is generated, default `2s`. |

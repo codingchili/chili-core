@@ -51,7 +51,7 @@ public class TcpListener implements CoreListener {
         var handlerPromise = Promise.<Void>promise();
 
         handlerPromise.future()
-                .compose(v -> core.vertx().createNetServer(settings.getTcp(), settings.getSecurity())
+                .compose(v -> settings.createNetServer(core.vertx())
                         .exceptionHandler(ListenerExceptionLogger.handler(logger))
                         .connectHandler(socket -> {
                             Connection connection = connected(socket);
