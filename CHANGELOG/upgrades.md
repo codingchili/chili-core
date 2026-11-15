@@ -813,6 +813,20 @@ Tests: `SecretRotationTest` (7), `AuthenticationGeneratorIT`, `TokenFactoryTest`
   keeps pinging no longer grows the server's memory.
 - Tests: `ConnectionTest.theWriteQueueIsFullWhenTheTransportSays`.
 
+## Raw websockets: per connection without permessage-deflate, in binary frames (1.4.9)
+
+- `WebsocketListener.raw(Function<String, String>)`: given the uri of a websocket upgrade request, the selector names
+  a raw protocol, or null. A raw websocket is served without permessage-deflate (or deflate-frame), also when the
+  client offers it, and is written in binary frames; the others on the same port as configured. For an application
+  that compresses its messages itself (a zstd dictionary, one compression of a message for many clients), so it needs
+  no second port: Vert.x negotiates the extensions per server. The protocol is the connection's property `raw`
+  (`CoreStrings.PROTOCOL_RAW`). Decided per upgrade request, so a selector that follows a reloaded setting changes
+  the connections that come after.
+- How: a small Netty handler (`RawWebsocket`) in front of Vert.x's `WebSocketServerExtensionHandler` of each HTTP/1.x
+  connection (installed by the server's connection handler) removes `Sec-WebSocket-Extensions` from the upgrade
+  request the selector names and marks the channel; it leaves the pipeline after the upgrade request.
+- Test: `RawWebsocketTest` (one listener: a deflate text connection, raw binary ones, both at once, binary frames read).
+
 ## Verification status
 
 Latest runs (handler → future migration and QUIC listener), all passing:

@@ -86,6 +86,21 @@ A websocket that does not read what is written to it keeps the bytes in its writ
 size over which `Connection.writeQueueFull()` is true (0, the default, keeps the one of Vert.x), a handler can then close
 the connection instead of buffering more.
 
+### Raw websockets
+A `WebsocketListener` can serve some of its websockets raw: in binary frames and without permessage-deflate, also when
+the client offers it (browsers always do), for an application that compresses its messages itself. The client asks for
+it in the uri of its upgrade request, the listener decides per connection, on the same port as the other websockets,
+
+```java
+new WebsocketListener()
+    .raw(uri -> uri.contains("wire=zstd") ? "zstd" : null) // null: as configured
+    .settings(settings)
+    .handler(handler);
+```
+
+The name the selector returns is the connection's property `raw` (`CoreStrings.PROTOCOL_RAW`). The selector runs for
+each upgrade request, so it may follow a setting that changes: the connections that come after get the new answer.
+
 ### Behind a load balancer
 Behind a load balancer or reverse proxy every request comes from the address of the proxy, so anything keyed on
 `request.connection().remote()` (rate limits, bans, logs) sees one client. List the proxies in `proxies` (IP addresses

@@ -127,6 +127,8 @@ public abstract class CoreStrings {
     public static final String PROTOCOL_REAL_IP = "X-Real-IP";
     public static final String PROTOCOL_FORWARDED_FOR = "X-Forwarded-For";
     public static final String PROTOCOL_CONNECTION = "connection";
+    // the property of a websocket connection that is served raw: its protocol, see WebsocketListener#raw.
+    public static final String PROTOCOL_RAW = "raw";
     public static final String PROTOCOL_ROUTES = "routes";
     public static final String PROTOCOL_STATUS = "status";
     public static final String PROTOCOL_ROUTE = "route";
