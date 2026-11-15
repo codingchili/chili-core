@@ -13,6 +13,7 @@ import org.junit.runner.RunWith;
 
 import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.listener.transport.WebsocketListener;
+import com.codingchili.core.protocol.ResponseStatus;
 
 /**
  * Test cases for the websocket transport.
@@ -82,6 +83,18 @@ public class WebsocketListenerIT extends ListenerTestCases {
             socket.write(Buffer.buffer(new JsonObject().put(CoreStrings.PROTOCOL_TARGET, NODE_ROUTER)
                     .put(CoreStrings.PROTOCOL_ROUTE, ROUTE_LIMIT).encode()));
         }));
+    }
+
+    @Test
+    public void theHandlerIsToldOfAConnectionWhenItOpens(TestContext test) {
+        // before the client sends anything; its requests then carry the same connection.
+        client().connect(port, HOST, CoreStrings.DIR_SEPARATOR).compose(socket -> opened.future().compose(connection -> {
+            Promise<JsonObject> response = Promise.promise();
+            socket.handler(body -> complete(response, body));
+            socket.write(Buffer.buffer(new JsonObject().put(CoreStrings.PROTOCOL_ROUTE, ROUTE_OPENED).encode()));
+            return response.future();
+        })).onComplete(test.asyncAssertSuccess(response ->
+                test.assertEquals(ResponseStatus.ACCEPTED, status(response))));
     }
 
     private WebSocketClient client() {

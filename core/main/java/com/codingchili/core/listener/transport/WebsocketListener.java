@@ -99,6 +99,7 @@ public class WebsocketListener implements CoreListener {
                             socket.handler(data -> handle(connection, data));
                             socket.closeHandler(closed -> connection.runCloseHandlers());
                             socket.exceptionHandler(ListenerExceptionLogger.handler(logger));
+                            handler.connected(connection);
 
                         }).requestHandler(router)
                         .listen(settings.getPort(), getBindAddress()))
