@@ -1,16 +1,18 @@
 package com.codingchili.core.files;
 
+import io.vertx.core.Context;
+import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import com.codingchili.core.configuration.Configurable;
@@ -18,6 +20,7 @@ import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.configuration.Durations;
 import com.codingchili.core.configuration.exception.InvalidConfigurableException;
 import com.codingchili.core.configuration.system.*;
+import com.codingchili.core.context.CoreContext;
 import com.codingchili.core.context.StartupListener;
 import com.codingchili.core.context.TimerSource;
 import com.codingchili.core.files.exception.*;
@@ -31,9 +34,20 @@ import static com.codingchili.core.configuration.CoreStrings.*;
 /**
  * <p>
  * Handles loading and parsing of the configuration files.
+ * <p>
+ * A loaded configurable is a snapshot: never change what {@link #get(String, Class)} returns. A reload of a
+ * changed file reads and parses it on the blocking pool and then replaces the snapshot of the path at once,
+ * a file that fails to parse keeps the previous snapshot. Services load their files before they are used, with
+ * {@link #preload(CoreContext, Map)} or {@link #load(CoreContext, String, Class)}, so that {@link #get(String, Class)}
+ * is a map lookup on the event loop.
  */
 public abstract class Configurations {
     private static final ConcurrentHashMap<String, ConfigEntry> configs = new ConcurrentHashMap<>();
+    // one lock per path: files of different paths are read in parallel, two reads of a path are one.
+    private static final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    // the paths that were read on an event loop, logged once each.
+    private static final Set<String> blockingLogged = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<String, List<ReloadListener>> reloadListeners = new ConcurrentHashMap<>();
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
     // the files that were loaded with encrypted values: never saved, that would write the decrypted values.
     private static final Set<String> encrypted = ConcurrentHashMap.newKeySet();
@@ -60,6 +74,7 @@ public abstract class Configurations {
                             .rate(TimerSource.of(Configurations::getConfigurationPoll))
                             .onDirectory(Paths.get(launcher().getConfigurationDirectory()).toString())
                             .withListener(new ConfigurationFileWatcher())
+                            .blocking()
                             .build();
                 } else {
                     logger.onReloadDisabled(ID_CONFIGURATION);
@@ -86,36 +101,135 @@ public abstract class Configurations {
     }
 
     /**
-     * Loads a configurable from specified path and instantiates a settings object.
+     * Gets the configurable of the path: the loaded snapshot, else it is read and parsed on the calling thread.
+     * Services preload their files, a file read here on an event loop is logged once per path as
+     * {@link CoreStrings#LOG_CONFIGURATION_BLOCKING}.
      *
      * @param <T>   type of the configurable bound by clazz
      * @param path  the path to the json configuration.
      * @param clazz a class with settings that extends a Configurable.
-     * @return an instantiated configurable.
+     * @return an instantiated configurable, never modify it.
      */
-    @SuppressWarnings("unchecked")
     public static <T extends Configurable> T get(String path, Class<T> clazz) {
         if (path == null) {
             throw new InvalidConfigurationPath(clazz);
         }
+        T config = lookup(path, clazz);
 
+        if (config == null) {
+            long start = System.nanoTime();
+            boolean loaded = false;
+
+            // if not loaded: the lock of the path avoids multiple loads of a single file.
+            synchronized (locks.computeIfAbsent(path, key -> new Object())) {
+                // check again: for the second and later threads waiting.
+                config = lookup(path, clazz);
+
+                if (config == null) {
+                    config = load(path, clazz);
+                    loaded = true;
+                }
+            }
+            if (loaded && Context.isOnEventLoopThread() && blockingLogged.add(path)) {
+                logger.onConfigurationBlocking(path, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            }
+        }
+        return config;
+    }
+
+    /**
+     * Loads the configurable of the path on the blocking pool, unless it is loaded already. The future
+     * completes on the context of the caller.
+     *
+     * @param core  the context to read the file on.
+     * @param path  the path to the configuration file.
+     * @param clazz the configurable class of the file.
+     * @param <T>   the type of the configurable.
+     * @return a future completed with the configurable.
+     */
+    public static <T extends Configurable> Future<T> load(CoreContext core, String path, Class<T> clazz) {
+        if (path == null) {
+            return Future.failedFuture(new InvalidConfigurationPath(clazz));
+        }
+        T config = lookup(path, clazz);
+
+        if (config != null) {
+            return Future.succeededFuture(config);
+        } else {
+            // the lock of the path in get makes a second load of the path wait for the first read.
+            return core.blocking(() -> get(path, clazz));
+        }
+    }
+
+    /**
+     * Loads the configuration files that are not loaded yet, in parallel on the blocking pool. Services
+     * call it when they start, so that later calls to {@link #get(String, Class)} don't read files.
+     *
+     * @param core           the context to read the files on.
+     * @param configurations the paths of the files and their configurable class.
+     * @return a future completed when all files are loaded, failed when one of them fails to load.
+     */
+    public static Future<Void> preload(CoreContext core, Map<String, Class<? extends Configurable>> configurations) {
+        List<Future<?>> loads = new ArrayList<>();
+        configurations.forEach((path, clazz) -> {
+            if (lookup(path, clazz) == null) {
+                loads.add(load(core, path, clazz));
+            }
+        });
+        return Future.all(loads).mapEmpty();
+    }
+
+    /**
+     * Gets the configurable of the path if it is loaded, never reads a file.
+     *
+     * @param path  the path to the configuration file.
+     * @param clazz the configurable class of the file.
+     * @param <T>   the type of the configurable.
+     * @return the loaded configurable, empty when the path is not loaded (or loaded as another class).
+     */
+    public static <T extends Configurable> Optional<T> cached(String path, Class<T> clazz) {
+        return Optional.ofNullable(lookup(path, clazz));
+    }
+
+    /**
+     * Registers a listener that is called with the new snapshot of the path after a reload replaced it,
+     * on the context that registered it.
+     *
+     * @param core     the context to call the listener on.
+     * @param path     the path of the configuration file.
+     * @param clazz    the configurable class of the file.
+     * @param listener called with the new snapshot.
+     * @param <T>      the type of the configurable.
+     * @return a registration that removes the listener when cancelled.
+     */
+    public static <T extends Configurable> Registration onReload(CoreContext core, String path, Class<T> clazz,
+                                                                 Consumer<T> listener) {
+        ReloadListener reload = new ReloadListener(core.vertx().getOrCreateContext(), clazz, listener);
+        reloadListeners.compute(path, (key, listeners) -> {
+            listeners = (listeners == null) ? new CopyOnWriteArrayList<>() : listeners;
+            listeners.add(reload);
+            return listeners;
+        });
+        return () -> reloadListeners.computeIfPresent(path, (key, listeners) -> {
+            listeners.remove(reload);
+            return listeners.isEmpty() ? null : listeners;
+        });
+    }
+
+    /**
+     * @param logger replaces the logger of the configurations, for tests.
+     */
+    static void setLogger(Logger logger) {
+        Configurations.logger = logger;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Configurable> T lookup(String path, Class<T> clazz) {
         ConfigEntry entry = configs.get(path);
-
         if (entry != null && entry.clazz.equals(clazz)) {
             return (T) entry.configurable;
         } else {
-            // if not loaded: synchronization is required to avoid multiple loads of a single file.
-            synchronized (Configurations.class) {
-                // synchronized check if loaded: for second and later threads waiting.
-                entry = configs.get(path);
-
-                if (entry != null && entry.clazz.equals(clazz)) {
-                    return (T) entry.configurable;
-                } else {
-                    // load synchronized for first thread.
-                    return load(path, clazz);
-                }
-            }
+            return null;
         }
     }
 
@@ -144,7 +258,8 @@ public abstract class Configurations {
     /**
      * Reads a configurable from the given path into loaded configurables. If the
      * given path does not resolve to a configuration file the configuration file
-     * is instead instantiated from the given class.
+     * is instead instantiated from the given class. The snapshot is built before it
+     * replaces the loaded one of the path.
      *
      * @param path  the path to the class to instantiate.
      * @param clazz the configurable class on the path.
@@ -161,6 +276,8 @@ public abstract class Configurations {
                 // load of this file (naming the file and key), files of services that don't run here aren't loaded.
                 if (EncryptedValue.open(path, json)) {
                     encrypted.add(path);
+                } else {
+                    encrypted.remove(path);
                 }
                 fields = json;
                 config = Serializer.unpack(json, clazz);
@@ -201,6 +318,8 @@ public abstract class Configurations {
     public static void reset() {
         configs.clear();
         encrypted.clear();
+        blockingLogged.clear();
+        reloadListeners.clear();
         ConfigurationGuard.reset();
         init();
         saveAll();
@@ -227,14 +346,29 @@ public abstract class Configurations {
     }
 
     /**
-     * Reloads a configuration file from specified path.
+     * Reloads a configuration file from specified path: the new snapshot replaces the loaded one and the
+     * listeners of {@link #onReload} are called with it. A file that fails to load keeps the loaded snapshot.
+     * Called on the blocking pool by the file watcher.
      *
      * @param path of the configurable to reload.
      */
     @SuppressWarnings("unchecked")
     static void reload(String path) {
-        if (configs.containsKey(path)) {
-            Configurations.load(path, configs.get(path).clazz);
+        ConfigEntry entry = configs.get(path);
+
+        if (entry != null) {
+            Configurable config;
+            try {
+                config = load(path, entry.clazz);
+            } catch (RuntimeException e) {
+                // the previous snapshot stays.
+                logger.onError(e);
+                return;
+            }
+            List<ReloadListener> listeners = reloadListeners.get(path);
+            if (listeners != null) {
+                listeners.forEach(listener -> listener.notify(config));
+            }
         }
     }
 
@@ -357,6 +491,26 @@ public abstract class Configurations {
         @Override
         public void onFileRemove(Path path) {
             Configurations.onChanged(path.toString().replaceAll("\\\\", DIR_ROOT));
+        }
+    }
+
+    /**
+     * A listener registered with {@link #onReload}.
+     */
+    @FunctionalInterface
+    public interface Registration {
+        /**
+         * Removes the listener, it is not called for later reloads.
+         */
+        void cancel();
+    }
+
+    private record ReloadListener(Context context, Class<?> clazz, Consumer<? extends Configurable> listener) {
+        @SuppressWarnings("unchecked")
+        void notify(Configurable config) {
+            if (clazz.isInstance(config)) {
+                context.runOnContext(done -> ((Consumer<Configurable>) listener).accept(config));
+            }
         }
     }
 

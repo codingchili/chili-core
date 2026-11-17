@@ -65,6 +65,16 @@ public interface Logger extends JsonLogger, StringLogger {
     void onFileLoaded(String path);
 
     /**
+     * Emit when a configuration file was read and parsed on an event loop thread because it was not
+     * loaded before it was used: preload it with {@link com.codingchili.core.files.Configurations#preload}
+     * or use {@link com.codingchili.core.files.Configurations#load}. Emitted once per path.
+     *
+     * @param path the path of the configuration file.
+     * @param ms   the time it took to load it, in milliseconds.
+     */
+    void onConfigurationBlocking(String path, long ms);
+
+    /**
      * Emit when a configuration was not found on disk and its defaults was
      * loaded from memory.
      *

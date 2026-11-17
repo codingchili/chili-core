@@ -95,3 +95,18 @@ Compiled with `gradlew build -x test` (configuration cache on). No tests have ru
   lock and read `/dev/urandom` on the event loop for each such request (seen in JFR on the authentication and registry
   handlers). The domain stays random and unique; the token is expired and never verified, nothing depended on it
   being unpredictable. Test: `UnverifiedTokenTest` (2).
+
+## Configuration loading off the event loop
+
+- `Configurations.load(core, path, type)` (a `Future`, read on the blocking pool unless loaded, completes on the
+  caller's context), `preload(core, Map<path, type>)` (the files of a service in parallel at its start), `cached(path,
+  type)` (never reads) and `onReload(core, path, type, listener)` (the new snapshot, on the registering context; returns
+  a `Registration`). `get` keeps its signature; a file it reads on an event loop is logged once per path as
+  `configuration.blocking` with the milliseconds. The lock of a first load is per path (was the class), so a preload
+  reads files in parallel.
+- Hot reload reads and parses on the blocking pool (ordered) and then swaps the snapshot; a file that fails to parse
+  keeps the previous snapshot and logs the error (it escaped into the watcher before).
+- `FileWatcherBuilder.blocking()`: the listener runs on the blocking pool, ordered, for listeners that parse.
+- `file.load` log events carry the `thread`.
+- Tests: `ConfigurationsTest` (load, preload, cached, reload swap and listener, a bad file, the log on the loop),
+  `FileWatcherIT.blockingListenerRunsOnAWorker`.

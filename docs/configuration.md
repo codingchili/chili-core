@@ -35,6 +35,29 @@ When a configuration has been loaded into memory it will be reloaded whenever th
 
 If the file does not exist it will be instantiated with the defaults in ConfigurationClass.class. Additionally, if the system launcher configuration is configured with 'warnOnDefaultsLoaded' a warning will be logged. The default is to not log the warning. By defaulting to the configuration within the model class when the file is missing we can support configuration without having to ship default configuration as separate files.
 
+`get` reads the file on the calling thread when it is not loaded yet. On an event loop that blocks the loop, so a
+service loads its files when it starts and `get` is then a map lookup. A file read by `get` on an event loop is logged
+once per path as `configuration.blocking`, with the time it took: that is a file missing from a preload.
+
+```java
+// loads the files that are not loaded yet, in parallel on the blocking pool.
+Configurations.preload(core, Map.of(
+        "conf/service/realm.yaml", RealmSettings.class,
+        "conf/game/world.yaml", WorldSettings.class))
+    .onSuccess(done -> ...);
+
+// one file, for a path only known at runtime: the loaded one at once, else read on the blocking pool.
+// The future completes on the context of the caller.
+Configurations.load(core, "conf/game/maps/" + map + ".yaml", MapSettings.class)
+    .compose(map -> ...);
+
+// the loaded configurable, never reads the file: empty when it is not loaded.
+Optional<WorldSettings> world = Configurations.cached("conf/game/world.yaml", WorldSettings.class);
+```
+
+A loaded configurable is a snapshot that is shared by every caller: never modify what `get`, `load` or `cached`
+return.
+
 Configuration can also be loaded directly from memory into the `Configurations` manager. This is done with the following call.
 
 ```java
@@ -58,6 +81,16 @@ configuration file is not watched either: once disabled, hot reload can't be ena
 message is logged at startup when hot reload is disabled.
 
 When hot reload is enabled, any configuration instances from `Configurations.get` will not be modified. Subsequent calls to `Configurations.get` will return the new configuration file.
+A changed file is read and parsed on the blocking pool, one change at a time and in order, and the new snapshot then
+replaces the loaded one at once: a caller gets the previous snapshot or the new one, never a partial one. A file that
+fails to parse is logged and the previous snapshot stays. To act on a reload,
+
+```java
+Registration registration = Configurations.onReload(core, "conf/game/world.yaml", WorldSettings.class, world -> {
+    // called with the new snapshot, on the context that registered the listener.
+});
+registration.cancel();
+```
 
 If the call to `Configurations.get` is cached, an additional O(1) map lookup can be avoided - with the implication that changes to the configuration on disk will not be visible. To limit the time configuration is cached, or to always retrieve the latest copy from the cache a wrapper is recommended. 
 
@@ -155,6 +188,18 @@ FileWatcher.builder(core)
             // called when a file in the directory is removed.
         }
     }).build();
+```
+
+The listener is called on an event loop. A listener that reads or parses files sets `blocking()` on the builder: it is
+then called on the blocking pool, one batch of changes at a time and in order.
+
+```java
+FileWatcher.builder(core)
+    .onDirectory("path/to/directory/")
+    .rate(() -> 1500)
+    .blocking()
+    .withListener(listener)
+    .build();
 ```
 
 ## Framework configuration

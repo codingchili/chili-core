@@ -146,7 +146,17 @@ public abstract class AbstractLogger extends Handler implements Logger {
 
     @Override
     public void onFileLoaded(String path) {
-        event(LOG_FILE_LOADED, INFO).put(LOG_MESSAGE, path).send();
+        event(LOG_FILE_LOADED, INFO)
+                .put(LOG_MESSAGE, path)
+                .put(LOG_THREAD, Thread.currentThread().getName()).send();
+    }
+
+    @Override
+    public void onConfigurationBlocking(String path, long ms) {
+        event(LOG_CONFIGURATION_BLOCKING, Level.WARNING)
+                .put(ID_PATH, path)
+                .put(LOG_THREAD, Thread.currentThread().getName())
+                .put(ID_TIME, ms + "ms").send();
     }
 
     @Override

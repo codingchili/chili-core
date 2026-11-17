@@ -235,6 +235,8 @@ public abstract class CoreStrings {
     public static final String LOG_STACKTRACE = "stacktrace";
     public static final String LOG_HANDLER_MISSING = "handler.missing";
     public static final String LOG_FILE_LOADED = "file.load";
+    public static final String LOG_CONFIGURATION_BLOCKING = "configuration.blocking";
+    public static final String LOG_THREAD = "thread";
     public static final String LOG_FILE_SAVED = "file.save";
     public static final String LOG_FILE_ERROR = "file.error";
     public static final String LOG_CONFIG_DEFAULTED = "config.defaults";

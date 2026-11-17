@@ -1,5 +1,6 @@
 package com.codingchili.core.files;
 
+import io.vertx.core.Context;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.unit.Async;
 import io.vertx.ext.unit.TestContext;
@@ -206,6 +207,29 @@ public class FileWatcherIT {
 
     private void delayMS(Async async, int ms) {
         context.timer(ms, handler -> async.complete());
+    }
+
+    @Test
+    public void blockingListenerRunsOnAWorker(TestContext test) {
+        Async async = test.async();
+
+        ConfigurationFactory.writeObject(new JsonObject(), TOUCH_JSON);
+
+        var watcher = new FileWatcherBuilder(context)
+                .onDirectory(CoreStrings.testDirectory(FILE_WATCHER_TEST))
+                .rate(TimerSource.of(25))
+                .blocking()
+                .withListener(new FileStoreListener() {
+                    @Override
+                    public void onFileModify(Path path) {
+                        test.assertFalse(Context.isOnEventLoopThread());
+                        test.assertTrue(Context.isOnWorkerThread());
+                        async.complete();
+                    }
+                }).build();
+        watchers.add(watcher);
+
+        ConfigurationFactory.writeObject(new JsonObject(), TOUCH_JSON);
     }
 
     private FileWatcher listenFiles(FileStoreListener listener) {

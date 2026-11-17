@@ -1,5 +1,7 @@
 package com.codingchili.core.files;
 
+import io.vertx.core.Context;
+
 import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -35,6 +37,9 @@ public class FileWatcher {
     protected FileStoreListener listener;
     protected String directory;
     protected TimerSource rate;
+    protected boolean blocking;
+    // the context of the blocking listener: its ordered tasks run one at a time, in the order of the changes.
+    private Context ordered;
 
     FileWatcher(CoreContext context) {
         this.context = context;
@@ -60,6 +65,10 @@ public class FileWatcher {
     }
 
     void initialize() {
+        if (blocking) {
+            // created here: from the watch thread every runOnContext would get a new context.
+            ordered = context.vertx().getOrCreateContext();
+        }
         try {
             Path path = Paths.get(directory);
 
@@ -104,14 +113,20 @@ public class FileWatcher {
         if (stopped) {
             return;
         }
+        Runnable notify = () -> batch.forEach((path, removed) -> {
+            if (removed) {
+                listener.onFileRemove(path);
+            } else if (!path.toFile().isDirectory()) {
+                listener.onFileModify(path);
+            }
+        });
         try {
-            context.vertx().runOnContext(done -> batch.forEach((path, removed) -> {
-                if (removed) {
-                    listener.onFileRemove(path);
-                } else if (!path.toFile().isDirectory()) {
-                    listener.onFileModify(path);
-                }
-            }));
+            if (blocking) {
+                // ordered on the context of the watcher: two changes of a file are handled in order.
+                ordered.runOnContext(done -> context.blocking(notify, true).onFailure(logger::onError));
+            } else {
+                context.vertx().runOnContext(done -> notify.run());
+            }
         } catch (RejectedExecutionException e) {
             // the context was closed, there is nobody left to notify.
             stop();
@@ -131,6 +146,10 @@ public class FileWatcher {
 
     void setDirectory(String directory) {
         this.directory = directory;
+    }
+
+    void setBlocking(boolean blocking) {
+        this.blocking = blocking;
     }
 
     void setListener(FileStoreListener listener) {

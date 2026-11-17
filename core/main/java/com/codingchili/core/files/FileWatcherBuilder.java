@@ -50,6 +50,17 @@ public class FileWatcherBuilder {
     }
 
     /**
+     * Calls the listener on the blocking pool instead of an event loop, one batch of changes at a time and in
+     * order. For listeners that read or parse the changed files.
+     *
+     * @return fluent
+     */
+    public FileWatcherBuilder blocking() {
+        watcher.setBlocking(true);
+        return this;
+    }
+
+    /**
      * Constructs the new FileWatcher.
      *
      * @return fluent
