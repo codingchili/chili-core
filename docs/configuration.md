@@ -55,6 +55,17 @@ Configurations.load(core, "conf/game/maps/" + map + ".yaml", MapSettings.class)
 Optional<WorldSettings> world = Configurations.cached("conf/game/world.yaml", WorldSettings.class);
 ```
 
+A service declares the files it reads, and they are loaded on the blocking pool before its `init`:
+
+```java
+public class MyService implements CoreService {
+    @Override
+    public Map<String, Class<? extends Configurable>> configurations() {
+        return Map.of(MySettings.PATH, MySettings.class);
+    }
+}
+```
+
 A loaded configurable is a snapshot that is shared by every caller: never modify what `get`, `load` or `cached`
 return.
 

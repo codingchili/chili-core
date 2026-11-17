@@ -106,7 +106,10 @@ Compiled with `gradlew build -x test` (configuration cache on). No tests have ru
   reads files in parallel.
 - Hot reload reads and parses on the blocking pool (ordered) and then swaps the snapshot; a file that fails to parse
   keeps the previous snapshot and logs the error (it escaped into the watcher before).
+- `CoreService.configurations()` (default none): the files of a service, preloaded before its `init` (which now runs
+  in the verticle's `start`, right before the service's `start`); a file that fails to load fails the deployment.
 - `FileWatcherBuilder.blocking()`: the listener runs on the blocking pool, ordered, for listeners that parse.
 - `file.load` log events carry the `thread`.
-- Tests: `ConfigurationsTest` (load, preload, cached, reload swap and listener, a bad file, the log on the loop),
+- Tests: `ConfigurationsTest` (load, preload, cached, reload swap and listener, a bad file, the log on the loop, a
+  service's files before its init),
   `FileWatcherIT.blockingListenerRunsOnAWorker`.

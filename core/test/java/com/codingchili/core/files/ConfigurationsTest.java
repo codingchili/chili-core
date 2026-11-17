@@ -22,6 +22,7 @@ import com.codingchili.core.configuration.ConfigurableTest;
 import com.codingchili.core.configuration.CoreStrings;
 import com.codingchili.core.configuration.exception.InvalidConfigurableException;
 import com.codingchili.core.context.CoreContext;
+import com.codingchili.core.listener.CoreService;
 import com.codingchili.core.logging.ConsoleLogger;
 import com.codingchili.core.testing.ContextMock;
 
@@ -211,6 +212,24 @@ public class ConfigurationsTest {
                 async.complete();
             }));
         });
+    }
+
+    @Test
+    public void serviceConfigurationsAreLoadedBeforeInit(TestContext test) {
+        write(FIRST, "first");
+        List<String> blocking = logBlocking();
+
+        context.service(() -> new CoreService() {
+            @Override
+            public Map<String, Class<? extends Configurable>> configurations() {
+                return Map.of(FIRST, ConfigurableTest.class);
+            }
+
+            @Override
+            public void init(CoreContext core) {
+                test.assertTrue(Configurations.cached(FIRST, ConfigurableTest.class).isPresent());
+            }
+        }).onComplete(test.asyncAssertSuccess(id -> test.assertTrue(blocking.isEmpty())));
     }
 
     private List<String> logBlocking() {

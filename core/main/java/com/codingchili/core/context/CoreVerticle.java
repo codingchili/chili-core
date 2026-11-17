@@ -2,6 +2,7 @@ package com.codingchili.core.context;
 
 import io.vertx.core.*;
 
+import com.codingchili.core.files.Configurations;
 import com.codingchili.core.listener.*;
 import com.codingchili.core.logging.Logger;
 
@@ -21,22 +22,23 @@ class CoreVerticle extends VerticleBase {
     }
 
     @Override
-    public void init(Vertx vertx, Context context) {
-        super.init(vertx, context);
-        this.deployment.init(core);
-    }
-
-    @Override
     public Future<?> start() {
-        Promise<Void> promise = Promise.promise();
-        try {
-            deployment.start(promise);
-        } catch (Throwable e) {
-            // a deployment that cannot start fails with the cause.
-            promise.tryFail(e);
-        }
+        // the configuration of a service is loaded on the blocking pool before it is initialized.
+        Future<Void> preload = (deployment instanceof CoreService service)
+                ? Configurations.preload(core, service.configurations())
+                : Future.succeededFuture();
 
-        return promise.future().onSuccess(done -> {
+        return preload.compose(loaded -> {
+            Promise<Void> promise = Promise.promise();
+            try {
+                deployment.init(core);
+                deployment.start(promise);
+            } catch (Throwable e) {
+                // a deployment that cannot start fails with the cause.
+                promise.tryFail(e);
+            }
+            return promise.future();
+        }).onSuccess(done -> {
             if (deployment instanceof CoreService) {
                 logger.onServiceStarted((CoreService) deployment);
             } else if (deployment instanceof CoreListener) {
