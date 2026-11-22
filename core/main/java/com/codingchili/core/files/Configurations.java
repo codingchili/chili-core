@@ -76,6 +76,15 @@ public abstract class Configurations {
                             .withListener(new ConfigurationFileWatcher())
                             .blocking()
                             .build();
+
+                    // the files laid over the configuration (ConfigurationFactory.OVERRIDE_PROPERTY) reload as well.
+                    ConfigurationFactory.overrideDirectory().filter(directory -> new File(directory).isDirectory())
+                            .ifPresent(directory -> new FileWatcherBuilder(core)
+                                    .rate(TimerSource.of(Configurations::getConfigurationPoll))
+                                    .onDirectory(Paths.get(directory).toString())
+                                    .withListener(new ConfigurationFileWatcher())
+                                    .blocking()
+                                    .build());
                 } else {
                     logger.onReloadDisabled(ID_CONFIGURATION);
                 }
@@ -485,12 +494,18 @@ public abstract class Configurations {
     private static class ConfigurationFileWatcher implements FileStoreListener {
         @Override
         public void onFileModify(Path path) {
-            Configurations.onChanged(path.toString().replaceAll("\\\\", DIR_ROOT));
+            Configurations.onChanged(key(path));
         }
 
         @Override
         public void onFileRemove(Path path) {
-            Configurations.onChanged(path.toString().replaceAll("\\\\", DIR_ROOT));
+            Configurations.onChanged(key(path));
+        }
+
+        // a file of the override directory is the configuration under conf/ that it takes the place of.
+        private static String key(Path path) {
+            return ConfigurationFactory.original(path)
+                    .orElseGet(() -> path.toString().replaceAll("\\\\", DIR_ROOT));
         }
     }
 

@@ -24,6 +24,14 @@ import com.codingchili.core.files.exception.NoSuchResourceException;
  * Supports reading/writing to multiple configuration formats.
  */
 public class ConfigurationFactory {
+    /**
+     * The system property that names a directory laid over the configuration directory ({@code conf/}): a file
+     * of it takes the place of the file of the same path under {@code conf/}, as a whole (no keys are merged). Read
+     * and written files resolve to it, see {@link #resolve(String)}. The environment variable {@link #OVERRIDE_ENV} is
+     * used when the property is not set.
+     */
+    public static final String OVERRIDE_PROPERTY = "override.dir";
+    public static final String OVERRIDE_ENV = "OVERRIDE_DIR";
     private static final String HIDDEN_FILE_PREFIX = ".";
     private static final Map<String, FileStore> implementations = new HashMap<>();
 
@@ -80,7 +88,7 @@ public class ConfigurationFactory {
      */
     public static JsonObject readObject(String path) {
         AtomicReference<String> detectedExtension = new AtomicReference<>("");
-        Optional<Buffer> buffer = new Resource(path).read();
+        Optional<Buffer> buffer = new Resource(resolve(path)).read();
 
         // not found - attempt all supported extensions.
         if (buffer.isEmpty()) {
@@ -89,7 +97,7 @@ public class ConfigurationFactory {
                 buffer = supported().stream()
                         .map(extension -> {
                             detectedExtension.set(extension);
-                            return new Resource(path + extension).read();
+                            return new Resource(resolve(path + extension)).read();
                         })
                         .filter(Optional::isPresent)
                         .findFirst().orElse(Optional.empty());
@@ -166,6 +174,7 @@ public class ConfigurationFactory {
      * @throws RuntimeException on failure to write.
      */
     public static void writeObject(JsonObject json, String target) {
+        target = resolveWrite(target);
         Path path = Paths.get(target).toAbsolutePath();
         boolean pathExists = path.getParent().toFile().exists() || path.getParent().toFile().mkdirs();
 
@@ -212,7 +221,7 @@ public class ConfigurationFactory {
      * @return true if the file was deleted successfully.
      */
     public static boolean delete(String path) {
-        File file = new File(path);
+        File file = new File(resolveWrite(path));
         return file.delete();
     }
 
@@ -231,6 +240,11 @@ public class ConfigurationFactory {
      * @return true if the file exists.
      */
     public static boolean exists(String path) {
+        return present(path) || overrides(path).filter(ConfigurationFactory::present).isPresent();
+    }
+
+    // checks the file as it is, without the override.
+    private static boolean present(String path) {
         boolean exists = Paths.get(path).toFile().exists();
 
         // make sure to check all supported file extensions if none is provided.
@@ -241,5 +255,62 @@ public class ConfigurationFactory {
                     );
         }
         return exists;
+    }
+
+    /**
+     * @return the directory laid over the configuration directory: the system property {@link #OVERRIDE_PROPERTY},
+     * else the environment variable {@link #OVERRIDE_ENV}; empty when neither is set.
+     */
+    public static Optional<String> overrideDirectory() {
+        String directory = System.getProperty(OVERRIDE_PROPERTY);
+        if (directory == null || directory.isBlank()) {
+            directory = System.getenv(OVERRIDE_ENV);
+        }
+        return (directory == null || directory.isBlank()) ? Optional.empty() : Optional.of(directory.trim());
+    }
+
+    // the path of the same file in the override directory, for a path under the configuration directory.
+    private static Optional<String> overrides(String path) {
+        if (path == null || !path.startsWith(CoreStrings.DIR_CONFIG)) {
+            return Optional.empty();
+        }
+        return overrideDirectory().map(directory -> directory.replaceAll("[/\\\\]+$", "")
+                + CoreStrings.DIR_SEPARATOR + path.substring(CoreStrings.DIR_CONFIG.length()));
+    }
+
+    /**
+     * Where a configuration file is read from. A game or a deployment lays its own files over the configuration
+     * of the engine by naming a directory ({@link #OVERRIDE_PROPERTY}): a file that exists there takes the place of the
+     * file of the same path under {@code conf/} as a whole, nothing is merged; the others are read from {@code conf/}.
+     *
+     * @param path the path of a configuration file under {@code conf/}, with or without the extension.
+     * @return the path in the override directory if the file exists there, else the path itself.
+     */
+    public static String resolve(String path) {
+        return overrides(path).filter(ConfigurationFactory::present).orElse(path);
+    }
+
+    /**
+     * Where a configuration file is written to: the override directory when there is one (what the server writes
+     * belongs to the one that owns the files: the game), else the path itself.
+     *
+     * @param path the path of a configuration file under {@code conf/}.
+     * @return the path in the override directory if it is set, else the path itself.
+     */
+    public static String resolveWrite(String path) {
+        return overrides(path).orElse(path);
+    }
+
+    /**
+     * @param file a changed file of the override directory.
+     * @return the path under {@code conf/} that the file takes the place of, empty if it is not in the override directory.
+     */
+    static Optional<String> original(Path file) {
+        return overrideDirectory().flatMap(directory -> {
+            Path root = Paths.get(directory).toAbsolutePath().normalize();
+            Path changed = file.toAbsolutePath().normalize();
+            return changed.startsWith(root) ? Optional.of(CoreStrings.DIR_CONFIG
+                    + root.relativize(changed).toString().replace('\\', '/')): Optional.empty();
+        });
     }
 }
